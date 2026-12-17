@@ -20,10 +20,37 @@ import FoundationXML
 ///   path numbers re-printed with `%g`, single-space separators omitted
 ///   before negative numbers and command letters.
 public enum SymbolTemplate {
+    /// The part of an SVG transform left after its translation:
+    /// x' = a x + c y, y' = b x + d y.
+    struct Linear: Equatable {
+        var a = 1.0
+        var b = 0.0
+        var c = 0.0
+        var d = 1.0
+
+        static let identity = Linear()
+
+        func apply(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+            (a * x + c * y, b * x + d * y)
+        }
+
+        /// The transform that applies `inner` first, then this one.
+        func concatenating(_ inner: Linear) -> Linear {
+            Linear(
+                a: a * inner.a + c * inner.b, b: b * inner.a + d * inner.b,
+                c: a * inner.c + c * inner.d, d: b * inner.c + d * inner.d)
+        }
+    }
+
     struct Node {
         var id: String?
-        /// `translate(dx, dy)` of this group, if any.
+        /// Translation of this node's transform, if it has one.
         var translation: (dx: Double, dy: Double)?
+        /// Scale, rotation or skew of this node's transform.
+        var linear = Linear.identity
+        /// The transform as written. Apple's rewrite keeps a nested group's
+        /// `translate(5 3) scale(4)` verbatim.
+        var transform: String?
         /// Stroke expansion (half the group's stroke-width) for bounds.
         var strokeHalfWidth: Double
         /// Path data (`d`), nil for groups.
@@ -44,6 +71,9 @@ public enum SymbolTemplate {
         /// The layer group's own translate (dropped in the rewrite but
         /// needed to place the drawing relative to the guides).
         var translation: (dx: Double, dy: Double)
+        /// The layer group's own scale (`translate(x y) scale(4.6)`). The
+        /// rewrite folds it into the wrapper group's matrix.
+        var linear = Linear.identity
     }
 
     struct Parsed {
@@ -106,7 +136,8 @@ public enum SymbolTemplate {
                 sizeClass: sizeClass,
                 weight: weight,
                 children: node.children,
-                translation: node.translation ?? (0, 0)
+                translation: node.translation ?? (0, 0),
+                linear: node.linear
             )
         }
         guard !layers.isEmpty else {
@@ -181,7 +212,9 @@ public enum SymbolTemplate {
             attributes attrs: [String: String]
         ) {
             let id = attrs["id"]
-            let translation = attrs["transform"].flatMap(parseTranslate)
+            let transform = attrs["transform"].flatMap(parseTransform)
+            let translation = transform?.translation
+            let linear = transform?.linear ?? .identity
             let strokeHalf = max(parseStrokeHalfWidth(attrs), attrs["class"].map(classStrokeHalfWidth) ?? 0)
             inStyle = name == "style"
 
@@ -209,19 +242,19 @@ public enum SymbolTemplate {
                 let attributes = attrs.filter { !geometry.contains($0.key) && $0.key != "id" }
                     .sorted { ($0.key.contains(":") ? 1 : 0, $0.key) < ($1.key.contains(":") ? 1 : 0, $1.key) }
                     .map { (name: String($0.key.split(separator: ":").last!), value: $0.value) }
-                push(Node(id: id, translation: translation, strokeHalfWidth: strokeHalf, pathData: d, attributes: attributes, children: []))
+                push(Node(id: id, translation: translation, linear: linear, transform: attrs["transform"], strokeHalfWidth: strokeHalf, pathData: d, attributes: attributes, children: []))
                 return
             }
             if name == "g" {
                 let attributes = attrs.filter { $0.key != "id" && $0.key != "transform" }
                     .sorted { ($0.key.contains(":") ? 1 : 0, $0.key) < ($1.key.contains(":") ? 1 : 0, $1.key) }
                     .map { (name: String($0.key.split(separator: ":").last!), value: $0.value) }
-                push(Node(id: id, translation: translation, strokeHalfWidth: strokeHalf, pathData: nil, attributes: attributes, children: []))
+                push(Node(id: id, translation: translation, linear: linear, transform: attrs["transform"], strokeHalfWidth: strokeHalf, pathData: nil, attributes: attributes, children: []))
                 return
             }
             // Other elements (rect/line/text in Notes and Guides) only
             // serve as nesting boundaries; their subtree is never emitted.
-            push(Node(id: id, translation: translation, strokeHalfWidth: strokeHalf, pathData: nil, attributes: [], children: []))
+            push(Node(id: id, translation: translation, linear: linear, transform: attrs["transform"], strokeHalfWidth: strokeHalf, pathData: nil, attributes: [], children: []))
         }
 
         func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
@@ -289,19 +322,51 @@ public enum SymbolTemplate {
             stack.append(node)
         }
 
-        /// `translate(x y)`, or a translation-only `matrix(1 0 0 1 x y)` (CoreSVG-written templates place each
-        /// weight's group so; Signal's filter.increment symbols)
-        func parseTranslate(_ raw: String) -> (dx: Double, dy: Double)? {
-            let inner = raw.drop { $0 != "(" }.dropFirst()
-            let parts = inner.prefix { $0 != ")" }
-                .split(whereSeparator: { $0 == "," || $0 == " " })
-                .compactMap { Double($0) }
-            if raw.hasPrefix("matrix") {
-                guard parts.count == 6, parts[0] == 1, parts[1] == 0, parts[2] == 0, parts[3] == 1 else { return nil }
-                return (parts[4], parts[5])
+        /// An SVG transform list (`translate(100 1159) scale(4.6)`, or the `matrix(1 0 0 1 x y)` that
+        /// CoreSVG-written templates place each weight's group with; Signal's filter.increment symbols),
+        /// split into its translation and the rest. Nil when a function in the list can't be read.
+        func parseTransform(_ raw: String) -> (translation: (dx: Double, dy: Double), linear: Linear)? {
+            var linear = Linear.identity
+            var dx = 0.0, dy = 0.0
+            let functions = raw.split(separator: ")").filter { $0.contains("(") }
+            guard !functions.isEmpty else { return nil }
+            for function in functions {
+                let halves = function.split(separator: "(", maxSplits: 1)
+                guard halves.count == 2 else { return nil }
+                let name = halves[0].trimmingCharacters(in: CharacterSet(charactersIn: ", \t\r\n"))
+                let v = halves[1].split(whereSeparator: { $0 == "," || $0.isWhitespace }).compactMap { Double($0) }
+                guard let first = v.first else { return nil }
+                var step = Linear.identity
+                var move = (x: 0.0, y: 0.0)
+                switch name {
+                case "translate":
+                    move = (first, v.count > 1 ? v[1] : 0)
+                case "scale":
+                    step = Linear(a: first, d: v.count > 1 ? v[1] : first)
+                case "matrix":
+                    guard v.count == 6 else { return nil }
+                    step = Linear(a: v[0], b: v[1], c: v[2], d: v[3])
+                    move = (v[4], v[5])
+                case "rotate":
+                    let angle = first * .pi / 180
+                    step = Linear(a: cos(angle), b: sin(angle), c: -sin(angle), d: cos(angle))
+                    if v.count == 3 {
+                        let center = step.apply(v[1], v[2])
+                        move = (v[1] - center.x, v[2] - center.y)
+                    }
+                case "skewX":
+                    step.c = tan(first * .pi / 180)
+                case "skewY":
+                    step.b = tan(first * .pi / 180)
+                default:
+                    return nil
+                }
+                let offset = linear.apply(move.x, move.y)
+                dx += offset.x
+                dy += offset.y
+                linear = linear.concatenating(step)
             }
-            guard raw.hasPrefix("translate"), !parts.isEmpty else { return nil }
-            return (parts[0], parts.count > 1 ? parts[1] : 0)
+            return ((dx, dy), linear)
         }
 
         /// The y of a horizontal guide drawn as a path: `M18,76 l800,0` -> 76.
@@ -331,16 +396,22 @@ public enum SymbolTemplate {
         var height: Double { maxY - minY }
     }
 
+    /// Bounding box of a layer's drawing in template units: its own translate
+    /// dropped, its own scale applied.
+    static func bounds(of layer: Layer) -> Bounds {
+        bounds(of: layer.children, linear: layer.linear)
+    }
+
     /// Bounding box of a node list in the layer's local space (the layer's
     /// own translate already dropped), with stroked subtrees expanded by
     /// half their stroke width. Extrema come from the path coordinates —
     /// symbol templates draw curves with on-curve extrema, so the control
     /// points never exceed the glyph (verified byte-exact against both
     /// NetNewsWire templates).
-    static func bounds(of nodes: [Node]) -> Bounds {
+    static func bounds(of nodes: [Node], linear: Linear = .identity) -> Bounds {
         var b = Bounds(minX: .infinity, minY: .infinity, maxX: -.infinity, maxY: -.infinity)
         for node in nodes {
-            guard let sub = subtreeBounds(node, dx: 0, dy: 0) else { continue }
+            guard let sub = subtreeBounds(node, linear: linear, dx: 0, dy: 0) else { continue }
             b.minX = min(b.minX, sub.minX)
             b.minY = min(b.minY, sub.minY)
             b.maxX = max(b.maxX, sub.maxX)
@@ -349,12 +420,15 @@ public enum SymbolTemplate {
         return b
     }
 
-    private static func subtreeBounds(_ node: Node, dx: Double, dy: Double) -> Bounds? {
-        let ndx = dx + (node.translation?.dx ?? 0)
-        let ndy = dy + (node.translation?.dy ?? 0)
+    private static func subtreeBounds(_ node: Node, linear parent: Linear, dx: Double, dy: Double) -> Bounds? {
+        let offset = parent.apply(node.translation?.dx ?? 0, node.translation?.dy ?? 0)
+        let ndx = dx + offset.x
+        let ndy = dy + offset.y
+        let linear = parent.concatenating(node.linear)
         var b = Bounds(minX: .infinity, minY: .infinity, maxX: -.infinity, maxY: -.infinity)
         if let d = node.pathData {
-            for (x, y) in pathPoints(d) {
+            for point in pathPoints(d) {
+                let (x, y) = linear.apply(point.0, point.1)
                 b.minX = min(b.minX, x + ndx)
                 b.maxX = max(b.maxX, x + ndx)
                 b.minY = min(b.minY, y + ndy)
@@ -362,7 +436,7 @@ public enum SymbolTemplate {
             }
         }
         for child in node.children {
-            guard let sub = subtreeBounds(child, dx: ndx, dy: ndy) else { continue }
+            guard let sub = subtreeBounds(child, linear: linear, dx: ndx, dy: ndy) else { continue }
             b.minX = min(b.minX, sub.minX)
             b.minY = min(b.minY, sub.minY)
             b.maxX = max(b.maxX, sub.maxX)
@@ -370,10 +444,13 @@ public enum SymbolTemplate {
         }
         guard b.minX.isFinite else { return nil }
         if node.strokeHalfWidth > 0 {
-            b.minX -= node.strokeHalfWidth
-            b.maxX += node.strokeHalfWidth
-            b.minY -= node.strokeHalfWidth
-            b.maxY += node.strokeHalfWidth
+            // The stroke is drawn in the node's own units, so it scales too.
+            let strokeX = node.strokeHalfWidth * hypot(linear.a, linear.c)
+            let strokeY = node.strokeHalfWidth * hypot(linear.b, linear.d)
+            b.minX -= strokeX
+            b.maxX += strokeX
+            b.minY -= strokeY
+            b.maxY += strokeY
         }
         return b
     }
@@ -534,7 +611,9 @@ public enum SymbolTemplate {
     static func rewrittenSVG(layer: Layer, bounds: Bounds, scale: Double) -> Data {
         var out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         out += "<svg version=\"1.1\" viewBox=\"0 0 \(number(bounds.width * scale)) \(number(bounds.height * scale))\">"
-        out += "<g id=\"s\" transform=\"matrix(\(number(scale)) 0 0 \(number(scale)) "
+        let m = layer.linear
+        out += "<g id=\"s\" transform=\"matrix(\(number(m.a * scale)) \(number(m.b * scale)) "
+        out += "\(number(m.c * scale)) \(number(m.d * scale)) "
         out += number(-bounds.minX * scale)
         out += " "
         out += number(-bounds.minY * scale)
@@ -567,7 +646,9 @@ public enum SymbolTemplate {
                 for (name, value) in node.attributes {
                     out += " \(name)=\"\(escaped(value))\""
                 }
-                if let t = node.translation {
+                if node.linear != .identity, let transform = node.transform {
+                    out += " transform=\"\(escaped(transform))\""
+                } else if let t = node.translation {
                     out += " transform=\"translate(\(raw(t.dx)), \(raw(t.dy)))\""
                 }
                 out += ">"

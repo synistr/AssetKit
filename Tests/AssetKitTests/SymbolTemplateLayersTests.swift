@@ -68,4 +68,86 @@ struct SymbolTemplateLayersTests {
         #expect(abs(b.minX + 10) < 1e-9 && abs(b.maxX - 10) < 1e-9)
         #expect(abs(b.minY + 10) < 1e-9 && abs(b.maxY - 10) < 1e-9)
     }
+
+    private func layer(_ layerTransform: String, _ content: String) throws -> SymbolTemplate.Layer {
+        let svg = """
+        <svg xmlns="http://www.w3.org/2000/svg"><g id="Guides">
+        <line id="Baseline-S" y1="30"/><line id="Capline-S" y1="20"/></g>
+        <g id="Symbols"><g id="Regular-S" transform="\(layerTransform)">\(content)</g></g></svg>
+        """
+        return try SymbolTemplate.parse(Data(svg.utf8), asset: "scaled", filename: "scaled.svg").layers[0]
+    }
+
+    private func expect(_ b: SymbolTemplate.Bounds, _ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) {
+        #expect(abs(b.minX - x0) < 1e-9 && abs(b.minY - y0) < 1e-9 && abs(b.maxX - x1) < 1e-9 && abs(b.maxY - y1) < 1e-9)
+    }
+
+    /// Generated templates draw each layer on a small grid and scale it up:
+    /// `translate(1120 1159) scale(4.6)` around a 24-unit icon.
+    @Test("A layer's own scale sizes the drawing", arguments: [
+        "translate(100 50) scale(4)", "translate(100, 50) scale(4, 4)", "matrix(4 0 0 4 100 50)",
+    ])
+    func layerScale(transform: String) throws {
+        let layer = try layer(transform, #"<path d="M2 3 L12 3 L12 23 Z"/>"#)
+        #expect(layer.translation == (100, 50))
+        let b = SymbolTemplate.bounds(of: layer)
+        expect(b, 8, 12, 48, 92)
+        let svg = String(decoding: SymbolTemplate.rewrittenSVG(layer: layer, bounds: b, scale: 0.17), as: UTF8.self)
+        #expect(svg.contains(#"viewBox="0 0 6.8 13.6""#))
+        #expect(svg.contains(#"<g id="s" transform="matrix(0.68 0 0 0.68 -1.36 -2.04)"><path d="M2 3L12 3L12 23Z"/>"#))
+    }
+
+    @Test("A translate-only layer is written as before")
+    func translateOnly() throws {
+        let layer = try layer("translate(100 50)", #"<g id="n" transform="translate(1 2)"><path d="M2 3 L12 23"/></g>"#)
+        let b = SymbolTemplate.bounds(of: layer)
+        expect(b, 3, 5, 13, 25)
+        let svg = String(decoding: SymbolTemplate.rewrittenSVG(layer: layer, bounds: b, scale: 0.17), as: UTF8.self)
+        #expect(svg.contains(#"<g id="s" transform="matrix(0.17 0 0 0.17 -0.51 -0.85)"><g id="n" transform="translate(1, 2)">"#))
+    }
+
+    @Test("A nested group's scale, and the stroke it widens, count and survive the rewrite")
+    func nestedScale() throws {
+        let layer = try layer(
+            "scale(2)", #"<g id="n" transform="translate(10 0) scale(3)" stroke="black" stroke-width="2"><path d="M0 0 L5 5"/></g>"#)
+        let b = SymbolTemplate.bounds(of: layer)
+        // Path: 6x scale, moved by 2 * 10. Stroke: half of 2, times 6.
+        expect(b, 14, -6, 56, 36)
+        let svg = String(decoding: SymbolTemplate.rewrittenSVG(layer: layer, bounds: b, scale: 0.17), as: UTF8.self)
+        #expect(svg.contains(#"transform="translate(10 0) scale(3)""#))
+    }
+
+    /// The drawing Apple's actool (Xcode 27.3) embeds for these templates, byte for byte.
+    @Test("Scaled layers are written as Apple's actool writes them", arguments: [
+        ("translate(1120 1159) scale(4.6)", #"<path d="M2 4L22 4L22 20L2 20Z"/>"#,
+         #"viewBox="0 0 15.64 12.512"><g id="s" transform="matrix(0.782 0 0 0.782 -1.564 -3.128)">"#),
+        ("matrix(4.6 0 0 4.6 1120 1159)", #"<path d="M2 4L22 4L22 20L2 20Z"/>"#,
+         #"viewBox="0 0 15.64 12.512"><g id="s" transform="matrix(0.782 0 0 0.782 -1.564 -3.128)">"#),
+        ("translate(1120 1159) scale(4.6 3)", #"<path d="M2 4L22 4L22 20L2 20Z"/>"#,
+         #"viewBox="0 0 15.64 8.16"><g id="s" transform="matrix(0.782 0 0 0.51 -1.564 -2.04)">"#),
+        ("translate(1120 1159)", #"<g id="n" transform="translate(5 3) scale(4)"><path d="M2 4L22 4L22 20L2 20Z"/></g>"#,
+         #"viewBox="0 0 13.6 10.88"><g id="s" transform="matrix(0.17 0 0 0.17 -2.21 -3.23)">"#),
+        ("translate(1120 1159)", #"<path d="M2 4L22 4L22 20L2 20Z" transform="translate(5 3) scale(4)"/>"#,
+         #"viewBox="0 0 13.6 10.88"><g id="s" transform="matrix(0.17 0 0 0.17 -2.21 -3.23)">"#),
+        ("translate(1120 1159)", #"<path d="M10 20L90 20L90 60L10 60Z" transform="rotate(90 50 50)"/>"#,
+         #"viewBox="0 0 6.8 13.6"><g id="s" transform="matrix(0.17 0 0 0.17 -6.8 -1.7)">"#),
+        ("translate(1120 1159) scale(4.6)",
+         #"<g id="n" stroke="black" stroke-width="2"><path d="M2 4L22 4L22 20L2 20Z"/></g>"#,
+         #"viewBox="0 0 17.204 14.076"><g id="s" transform="matrix(0.782 0 0 0.782 -0.782 -2.346)">"#),
+    ])
+    func appleOutput(transform: String, content: String, head: String) throws {
+        let layer = try layer(transform, content)
+        let svg = SymbolTemplate.rewrittenSVG(layer: layer, bounds: SymbolTemplate.bounds(of: layer), scale: 0.17)
+        #expect(String(decoding: svg, as: UTF8.self) == """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <svg version="1.1" \(head)\(content)</g></svg>
+
+        """)
+    }
+
+    @Test("A rotation about a point keeps that point in place")
+    func rotation() throws {
+        let layer = try layer("translate(0 0)", #"<path transform="rotate(90 10 10)" d="M10 10 L20 10"/>"#)
+        expect(SymbolTemplate.bounds(of: layer), 10, 10, 10, 20)
+    }
 }

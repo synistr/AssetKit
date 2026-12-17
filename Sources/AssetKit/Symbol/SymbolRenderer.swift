@@ -113,7 +113,7 @@ enum SymbolRenderer {
         // Vector glyph per template layer. The Medium vector carries the
         // available-sizes list the cache entries key into.
         for layer in template.layers {
-            let layerBounds = SymbolTemplate.bounds(of: layer.children)
+            let layerBounds = SymbolTemplate.bounds(of: layer)
             // Baseline distance below the drawing bottom, in the layer's
             // local space: the guides sit relative to the Symbols origin
             // and the rewrite drops the layer's own translate, so the
@@ -159,7 +159,7 @@ enum SymbolRenderer {
         let cacheLayer = regular.first { $0.sizeClass == 2 } ?? regular.first
             ?? template.layers.first { $0.sizeClass == 2 } ?? template.layers[0]
         let sizeUp = cacheLayer.sizeClass == 1 ? smallToMediumScale : 1.0
-        let cacheBounds = SymbolTemplate.bounds(of: cacheLayer.children)
+        let cacheBounds = SymbolTemplate.bounds(of: cacheLayer)
         let cacheSVG = SymbolTemplate.rewrittenSVG(layer: cacheLayer, bounds: cacheBounds, scale: scale)
         var sprites: [[(width: UInt32, height: UInt32, plane: [UInt8])]] = []
         for factor in [1, 2, 3] {
