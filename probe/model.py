@@ -102,4 +102,5 @@ def main():
     print(f"{total} probes with a white layer on a plain background, {bad} differ from actool, {skipped} others not modelled")
 
 
-main()
+if __name__ == "__main__":
+    main()
