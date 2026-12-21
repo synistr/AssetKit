@@ -37,6 +37,14 @@ jobs:
           grep -c '^output ' out/probes/record.txt
           grep -E '^catalog |^texture' out/probes/record.txt | head -8 || true
           python3 probe/make_probes27.py --compact
+      - name: Measure Metal interpolation and half precision
+        run: |
+          xcodebuild -version
+          mkdir -p out/precision
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/half_steps.m -o halfsteps
+          ./halfsteps out/precision/step.bin
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/interpolate_tiles.m -o tiles
+          ./tiles "$PWD/out/precision" probe/interpolate_tiles.metal
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -46,3 +54,4 @@ jobs:
             out/probes/*.period
             out/probes/*.stripe
             out/probes/stops.txt
+            out/precision/*
