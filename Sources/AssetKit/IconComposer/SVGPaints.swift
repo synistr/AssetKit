@@ -193,13 +193,14 @@ enum SVGPaints {
     // MARK: - Style sheet
 
     /// The rules of the SVG's `<style>` elements, as actool 27.3 reads them
-    /// (probes): a selector is one tag, `.class` or `#id`; a descendant
-    /// selector counts by its last part, whatever the parts before it match
-    /// (`h .a` is `.a`). Lists work. Compounds (`rect.a`, `.a.b`), `*`, `>`,
-    /// attribute selectors and pseudo-classes are left out. Unlike CSS, a tag
-    /// rule wins over an id rule, which wins over a class rule; of class rules
-    /// the one for the class written last in the `class` attribute wins, and
-    /// of rules for one selector the later.
+    /// (probes): a selector is one tag, `.class` or `#id`; a selector of
+    /// several parts counts by its last one, whatever the parts before it
+    /// match (`h .a` and `g > .a` are `.a`; `g>.a` is one part and left out).
+    /// Lists work. Compounds (`rect.a`, `.a.b`), `*`, attribute selectors and
+    /// pseudo-classes are left out. Unlike CSS, a tag rule wins over an id
+    /// rule, which wins over a class rule; of class rules the one for the
+    /// class written last in the `class` attribute wins, and of rules for one
+    /// selector the later.
     struct StyleSheet {
         enum Selector: Equatable {
             case className(Substring), id(Substring), tag(Substring)
@@ -225,8 +226,8 @@ enum SVGPaints {
         }
 
         private static func selector(_ text: Substring) -> Selector? {
-            guard text.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || "-_.#".contains($0) }),
-                  let last = text.split(whereSeparator: \.isWhitespace).last else { return nil }
+            guard let last = text.split(whereSeparator: \.isWhitespace).last,
+                  last.allSatisfy({ $0.isLetter || $0.isNumber || "-_.#".contains($0) }) else { return nil }
             let name = last.dropFirst()
             switch last.first {
             case ".": return name.isEmpty || name.contains(where: { ".#".contains($0) }) ? nil : .className(name)
