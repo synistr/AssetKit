@@ -18,7 +18,7 @@ for radius in [210,150]:
 manifest=[]
 for n in ['tint-30','tint-20','tint-80','circle150','circle210','glass','group-multiply','colors','stops','alpha','neutrals','multi','gamma','layer-screen']:
     icon=next(probes.glob('*/'+n+'.icon'))
-    folder=probes/n
+    folder=probes/('result-'+n)
     folder.mkdir()
     args=['xcrun','actool',str(icon),'--compile',str(folder),'--app-icon',n,
           '--platform','iphoneos','--minimum-deployment-target','18.0','--target-device','iphone',
