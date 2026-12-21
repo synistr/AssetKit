@@ -39,7 +39,8 @@ struct FlatIconTests {
                        appearance: Appearance? = nil, imageName: String = "shape.svg") throws -> (Int, Int) -> [Int] {
         var groups: [[String: Any]] = []
         if let layer {
-            let base: [String: Any] = ["image-name": imageName, "name": "shape", "glass": false]
+            var base: [String: Any] = ["name": "shape", "glass": false]
+            if layer["image-name-specializations"] == nil { base["image-name"] = imageName }
             let plain: [String: Any] = ["layers": [base.merging(layer) { $1 }],
                                         "shadow": ["kind": "none", "opacity": 0], "translucency": ["enabled": false, "value": 0]]
             groups.append(plain.merging(group) { $1 })
@@ -145,9 +146,12 @@ struct FlatIconTests {
         }
     }
 
-    @Test("Translucency includes a bitmap's transparent padding")
-    func bitmapBounds() throws {
-        let pixel = try Self.render(fill: ["solid": Self.p3Blue], layer: ["glass": true],
+    @Test("Translucency includes a bitmap's transparent padding even when the dark image is a vector",
+          arguments: ["shape.png", "shape.svg"])
+    func bitmapBounds(darkImage: String) throws {
+        let layer: [String: Any] = ["glass": true, "image-name-specializations": [
+            ["value": "shape.png"], ["appearance": "dark", "value": darkImage]]]
+        let pixel = try Self.render(fill: ["solid": Self.p3Blue], layer: layer,
                                     group: ["translucency": ["enabled": true, "value": 0.5]],
                                     imageName: "shape.png")
         #expect(Self.near(pixel(512, 400), [229, 229, 255]), "\(pixel(512, 400))")
