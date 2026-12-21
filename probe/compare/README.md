@@ -21,3 +21,30 @@ python3 flatstats.py --match '^(px-|rim-|tint-srgb-)' \
 
 The mean includes RGB only. A pixel counts toward a tolerance if all four channels are within that tolerance.
 Run with no name filter to include every icon Apple compiled. A missing comparison catalog fails the run.
+
+### Measuring flat icon dithering
+
+Use Xcode 27.3 (27C47) and the set 19 generator. The input directory for the
+measurement contains one subdirectory per compiled icon, as in the
+[set 19 artifact](https://github.com/synistr/AssetKit/actions/runs/50813211784).
+The measurement only needs gray-1 and gray-2. To regenerate from scratch,
+run these two commands from the repository root on macOS.
+
+```sh
+python3 probe/make_probes19.py probes19
+python3 probe/stages.py
+```
+
+With NumPy installed and lzfsecat built as above, run the following command
+from the repository root on either Linux or macOS.
+
+```sh
+python3 probe/compare/measure_dither.py out Dither.dat
+```
+
+The measured file holds 32 × 32 RGB offsets followed by 127 × 127 shared
+thresholds, each row in increasing x order. Its SHA-256 for the linked run is
+`e603a4ebc7b90488b7e32db63bd414e1f13082c003d0a02cabcc27c21a78eb10`.
+The measurement only uses final image values. No Apple runtime resources
+or intermediate images are inputs. Validate with the other colors, both
+ramps, and earlier probe sets.
