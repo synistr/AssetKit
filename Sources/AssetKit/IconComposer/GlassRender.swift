@@ -69,16 +69,35 @@ enum GlassRender {
         }
     }
 
-    /// A color in the working space.
+    // RenderBox addresses its transfer tables with the high 12 bits of
+    // the magnitude of a half. Each bin uses its midpoint except black and white.
+    private static func transfer(_ value: Float, _ curve: (Float) -> Float) -> Float {
+        let bits = Float16(value).bitPattern & 0xfff8
+        let magnitude = bits & 0x7fff
+        if magnitude == 0 { return 0 }
+        if magnitude == Float16(1).bitPattern { return value < 0 ? -1 : 1 }
+        return Float(Float16(curve(Float(Float16(bitPattern: bits | 4)))))
+    }
+
+    // Combine the two lookups for the opaque output. Limit the table to
+    // 0...1 because the destination stores normalized sRGB bytes.
+    private static let outputBytes: [Float] = (0...(Float16(1).bitPattern >> 3)).map { index in
+        let color = Float(Float16(bitPattern: index << 3))
+        return 255 * transfer(transfer(color, toLinear), toGamma)
+    }
+
+    /// Convert a fill stop through Display P3 to the extended sRGB working space.
     static func working(_ color: IconComposerCompiler.IconColor) -> (Float, Float, Float, Float) {
-        let c = color.components.map(Float.init)
-        switch color.colorSpaceID {
-        case 2, 6: return (c[0], c[0], c[0], c.count > 1 ? c[1] : 1)
-        case 3:
-            let s = convert((c[0], c[1], c[2]), p3ToSRGB)
-            return (s.0, s.1, s.2, c[3])
-        default: return (c[0], c[1], c[2], c[3])
+        let (r, g, b, a) = p3(color)
+        if color.colorSpaceID == 2 || color.colorSpaceID == 6 { return (r, g, b, a) }
+        let red = transfer(r, toLinear), green = transfer(g, toLinear), blue = transfer(b, toLinear)
+        func component(_ row: Int) -> Float {
+            func half(_ x: Float) -> Float { Float(Float16(x)) }
+            let y = half(green * half(p3ToSRGB[row + 1]))
+            let xy = half(y + red * half(p3ToSRGB[row]))
+            return transfer(xy + blue * half(p3ToSRGB[row + 2]), toGamma)
         }
+        return (component(0), component(3), component(6), a)
     }
 
     typealias Stop = (color: (Float, Float, Float, Float), location: Float)
@@ -270,9 +289,11 @@ enum GlassRender {
         for i in 0..<count where src.a[i] != 0 {
             let sa = src.a[i] * alpha, da = dst.a[i]
             let oa = min(1, sa + da)
-            dst.r[i] = max(0, oa - ((da - dst.r[i]) + (sa - src.r[i] * alpha)))
-            dst.g[i] = max(0, oa - ((da - dst.g[i]) + (sa - src.g[i] * alpha)))
-            dst.b[i] = max(0, oa - ((da - dst.b[i]) + (sa - src.b[i] * alpha)))
+            // The shadow can drive a component below zero. Keep that value
+            // when compositing translucent glass in extended sRGB.
+            dst.r[i] = oa - ((da - dst.r[i]) + (sa - src.r[i] * alpha))
+            dst.g[i] = oa - ((da - dst.g[i]) + (sa - src.g[i] * alpha))
+            dst.b[i] = oa - ((da - dst.b[i]) + (sa - src.b[i] * alpha))
             dst.a[i] = oa
         }
     }
@@ -382,9 +403,11 @@ enum GlassRender {
         return g
     }
 
-    /// Signed distance (px, positive inside) of alpha >= 0.5, and the outward unit normal.
+    /// Signed distance (px, positive inside) and the outward unit normal.
     static func sdf(_ alpha: [Float]) -> (d: [Float], nx: [Float], ny: [Float]) {
-        let inside = alpha.map { $0 >= 0.5 }
+        // IconRendering's SDFGeneration.clampThreshold. A faint shape
+        // still has a glass edge, even where a gradient fades to clear.
+        let inside = alpha.map { $0 >= 0.002 }
         let din = edt(inside.map { !$0 }), dout = edt(inside)
         var d = [Float](repeating: 0, count: count)
         for i in 0..<count { d[i] = inside[i] ? din[i] - 0.5 : -(dout[i] - 0.5) }
@@ -595,6 +618,17 @@ enum GlassRender {
     }
 
 
+    // MARK: dithering
+
+    // Measured from two flat gray backgrounds compiled with actool 27.3.
+    // https://github.com/synistr/AssetKit/tree/302364bc6f4d/probe/compare#measuring-flat-icon-dithering
+    private static let backgroundDither = PackageResources.Dither_dat.prefix(32 * 32 * 3).map {
+        (Float($0) / 127.5 - 1) / 255
+    }
+    private static let outputDither = PackageResources.Dither_dat.dropFirst(32 * 32 * 3).map {
+        (Float($0) + 0.5) / 256 - 0.5
+    }
+
     // MARK: render
 
     static func render(model: IconComposerCompiler.IconModel, images: [String: IconComposerCompiler.LoadedImage],
@@ -610,11 +644,19 @@ enum GlassRender {
                             C.IconColor(colorSpaceID: 2, components: [0.753, 1]))
         }
         var canvas = Image(fill: 0, 0, 0, 1)
-        if let fill = fillForRim {
-            let opaque = stops(fill).map { (color: ($0.color.0, $0.color.1, $0.color.2, Float(1)), location: $0.location) }
-            for y in 0..<n {
-                let c = sample(opaque, at: (Float(y) + 0.5 - 102.4) / 819.2, smooth: false)
-                for x in 0..<n { canvas.r[y * n + x] = c.0; canvas.g[y * n + x] = c.1; canvas.b[y * n + x] = c.2 }
+        // The 32 px RGB pattern belongs to the background, including tinted black.
+        // An opaque layer hides it and a translucent layer lets it through.
+        let opaque = fillForRim.map { fill in
+            stops(fill).map { (color: ($0.color.0, $0.color.1, $0.color.2, Float(1)), location: $0.location) }
+        }
+        for y in 0..<n {
+            let t = (Float(y) + 0.5 - 102.4) / 819.2
+            let c = opaque.map { sample($0, at: t, smooth: false) } ?? (0, 0, 0, 1)
+            for x in 0..<n {
+                let i = y * n + x, j = ((y % 32) * 32 + x % 32) * 3
+                canvas.r[i] = c.0 + backgroundDither[j]
+                canvas.g[i] = c.1 + backgroundDither[j + 1]
+                canvas.b[i] = c.2 + backgroundDither[j + 2]
             }
         }
         // system-light records 0.04/0.2. Custom light and dark record 0.08/0.3 (icr-alt1/010).
@@ -732,7 +774,14 @@ enum GlassRender {
                 let i = y * n + x
                 let a = max(canvas.a[i], 1e-6)
                 let c = (canvas.r[i] / a, canvas.g[i] / a, canvas.b[i] / a)
-                func q(_ v: Float) -> UInt8 { UInt8(min(max(v * 255, 0), 255).rounded()) }
+                // The final 127 px rounding threshold is shared by all three channels.
+                let bias = outputDither[(y % 127) * 127 + x % 127]
+                func q(_ v: Float) -> UInt8 {
+                    guard v > 0 else { return 0 }
+                    if v >= 1 { return 255 }
+                    let index = Int(Float16(v).bitPattern >> 3)
+                    return UInt8((outputBytes[index] + bias).rounded())
+                }
                 out[i * 4] = q(c.2); out[i * 4 + 1] = q(c.1); out[i * 4 + 2] = q(c.0)
             }
         }

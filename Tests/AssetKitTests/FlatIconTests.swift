@@ -3,7 +3,7 @@ import Testing
 @testable import AssetKit
 
 /// Pixels of the pre-rendered (flat) icon against the same icons compiled by Apple's actool 27.3
-/// (Xcode 27.3), read from its Assets.car. Apple's output carries ±1 from its ICC conversion.
+/// (Xcode 27.3), read from its Assets.car.
 @Suite("Icon Composer pre-render")
 struct FlatIconTests {
     typealias C = IconComposerCompiler
@@ -14,10 +14,10 @@ struct FlatIconTests {
     static let p3Yellow = "display-p3:1.00000,1.00000,0.00000,1.00000"
 
     /// A 1024 px layer image, `color` inside the square 212...811, clear around it.
-    static func square(_ color: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> C.LoadedImage {
+    static func square(_ color: (UInt8, UInt8, UInt8) = (255, 255, 255), alpha: UInt8 = 255) -> C.LoadedImage {
         var pixels = [C.Pixel](repeating: C.Pixel(), count: 1024 * 1024)
         for y in 212..<812 {
-            for x in 212..<812 { pixels[y * 1024 + x] = C.Pixel(r: color.0, g: color.1, b: color.2, a: 255) }
+            for x in 212..<812 { pixels[y * 1024 + x] = C.Pixel(r: color.0, g: color.1, b: color.2, a: alpha) }
         }
         return C.LoadedImage(width: 1024, height: 1024, pixels: pixels)
     }
@@ -52,6 +52,41 @@ struct FlatIconTests {
 
     static func near(_ pixel: [Int], _ expected: [Int], within tolerance: Int = 2) -> Bool {
         zip(pixel, expected).allSatisfy { abs($0 - $1) <= tolerance }
+    }
+
+    @Test("The two middle grays in one half-precision transfer bin render identically")
+    func midGrayTransfer() throws {
+        let lower = try Self.render(fill: ["solid": "srgb:0.5,0.5,0.5,1"])
+        let upper = try Self.render(fill: ["solid": "srgb:0.502,0.502,0.502,1"])
+        #expect(lower(512, 512) == [128, 128, 129])
+        #expect((480..<544).map { lower($0, 512) } == (480..<544).map { upper($0, 512) })
+    }
+
+    @Test("The background is dithered per channel, including black in the tinted appearance")
+    func backgroundDither() throws {
+        let fill = ["solid": "srgb:0.04706,0.04706,0.04706,1"]
+        let light = try Self.render(fill: fill)
+        let tinted = try Self.render(fill: fill, appearance: .tinted)
+        // The middle row of gray-12, a separate input from the two calibration colors.
+        #expect((512..<520).map { light($0, 512) } == [
+            [12, 12, 13], [12, 12, 12], [12, 12, 12], [12, 12, 12],
+            [13, 13, 12], [13, 13, 13], [11, 11, 12], [13, 12, 13],
+        ])
+        #expect((512..<520).map { tinted($0, 512) } == [
+            [0, 0, 1], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+            [1, 1, 0], [1, 1, 1], [0, 0, 0], [1, 0, 1],
+        ])
+    }
+
+    @Test("An opaque neutral layer keeps only the common 127-pixel rounding pattern")
+    func foregroundDither() throws {
+        let pixel = try Self.render(fill: ["solid": Self.p3Blue],
+                                    layer: ["fill": ["solid": "display-p3:0.3,0.3,0.3,1"]])
+        for (x, y) in [(512, 512), (639, 512), (512, 639)] {
+            #expect((x..<(x + 4)).map { pixel($0, y) } == [
+                [77, 77, 77], [76, 76, 76], [76, 76, 76], [77, 77, 77],
+            ])
+        }
     }
 
     @Test("A gradient background mixes its stops in extended sRGB, Display P3 ones unclipped", arguments: [
@@ -121,6 +156,29 @@ struct FlatIconTests {
         for (y, expected) in zip([220, 400, 520, 640, 760], apple) {
             #expect(Self.near(pixel(512, y), expected), "row \(y): \(pixel(512, y))")
         }
+    }
+
+    @Test("A shadow retains negative extended-sRGB components underneath translucent glass")
+    func wideGamutShadow() throws {
+        let pixel = try Self.render(
+            fill: ["solid": "display-p3:0.9,0.1,0.1,0.5"],
+            layer: ["glass": true, "fill": ["solid": "display-p3:1,1,1,0.5"]],
+            group: ["shadow": ["kind": "neutral", "opacity": 0.5],
+                    "translucency": ["enabled": true, "value": 0.5]],
+            image: Self.disc(cy: 512, radius: 300))
+        #expect(Self.near(pixel(512, 500), [249, 81, 96]), "\(pixel(512, 500))")
+        #expect(Self.near(pixel(512, 730), [249, 44, 62]), "\(pixel(512, 730))")
+    }
+
+    @Test("A 20% opaque shape still has a glass highlight and a translucency gradient")
+    func translucentGlassShape() throws {
+        let pixel = try Self.render(
+            fill: ["solid": Self.p3Blue], layer: ["glass": true],
+            group: ["shadow": ["kind": "neutral", "opacity": 0.5],
+                    "translucency": ["enabled": true, "value": 0.5]],
+            image: Self.square(alpha: 51), appearance: .tinted)
+        #expect(Self.near(pixel(512, 730), [30, 30, 30]), "\(pixel(512, 730))")
+        #expect(Self.near(pixel(218, 490), [119, 119, 119]), "\(pixel(218, 490))")
     }
 
     @Test("Translucency fades over the glass shape's own rows", arguments: [
