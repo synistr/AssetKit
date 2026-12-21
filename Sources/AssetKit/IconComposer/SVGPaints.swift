@@ -38,7 +38,8 @@ enum SVGPaints {
         let tree = TreeBuilder()
         let parser = XMLParser(data: data)
         parser.delegate = tree
-        guard parser.parse(), let root = tree.root else { return nil }
+        // FoundationXML can return true after reporting a well-formedness error.
+        guard parser.parse(), parser.parserError == nil, let root = tree.root else { return nil }
         var ids: [String: Node] = [:]
         var css = ""
         func index(_ node: Node) {

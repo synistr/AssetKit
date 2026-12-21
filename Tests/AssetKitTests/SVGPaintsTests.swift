@@ -84,6 +84,7 @@ struct SVGPaintsTests {
     @Test("An SVG that doesn't parse is not light")
     func broken() {
         #expect(!SVGPaints.isLight(Data("<svg><rect fill=\"#ffffff\"></svg>".utf8)))
+        #expect(!SVGPaints.isLight(Data("<svg></svg></svg>".utf8)))
     }
 
     static let rows: [Row] = [
