@@ -232,6 +232,98 @@ struct IconComposerFillTests {
         #expect(C.automaticDarkFill(ring, layer: ring.groups[0].layers[0], lightShape: true) == nil)
     }
 
+    // MARK: - A layer's own fill (actool 27.3, Xcode 27C47)
+
+    static var whiteFill: [String: Any] { ["solid": "display-p3:1.00000,1.00000,1.00000,1.00000"] }
+    static var orangeFill: [String: Any] { ["solid": "display-p3:1.00000,0.50000,0.00000,1.00000"] }
+
+    /// A circle with this fill on blue, compiled by actool 27.3: the dark
+    /// layer has the blue fill (true) or its own (false).
+    @Test("A layer's own color gives way in dark from lightness 0.85", arguments: [
+        ("display-p3:0.80000,0.80000,0.80000,1.00000", false),
+        ("display-p3:0.84800,0.84800,0.84800,1.00000", false),
+        ("display-p3:0.84900,0.84900,0.84900,1.00000", false),
+        ("display-p3:0.85000,0.85000,0.85000,1.00000", true),
+        ("display-p3:0.85100,0.85100,0.85100,1.00000", true),
+        ("display-p3:0.90000,0.90000,0.90000,1.00000", true),
+        ("display-p3:1.00000,1.00000,1.00000,1.00000", true),
+        // (max + min) / 2: beside a channel at 1 the others give way from 0.7
+        ("display-p3:1.00000,0.68000,0.68000,1.00000", false),
+        ("display-p3:1.00000,0.70000,0.70000,1.00000", true),
+        ("display-p3:0.65000,0.65000,1.00000,1.00000", false),
+        ("display-p3:0.70000,0.70000,1.00000,1.00000", true),
+        ("display-p3:1.00000,1.00000,0.65000,1.00000", false),
+        ("display-p3:1.00000,1.00000,0.70000,1.00000", true),
+        ("display-p3:1.00000,1.00000,0.00000,1.00000", false),
+        ("display-p3:1.00000,0.50000,0.00000,1.00000", false),
+        ("display-p3:0.90000,0.90000,0.70000,1.00000", false),
+        ("display-p3:1.00000,0.50000,0.80000,1.00000", false),
+        ("display-p3:0.95000,0.90000,0.84000,1.00000", true),
+        ("display-p3:1.00000,0.90000,0.80000,1.00000", true),
+        // max + min = 1.7
+        ("display-p3:0.86100,0.85000,0.83900,1.00000", true),
+        ("display-p3:0.85300,0.85000,0.84700,1.00000", true),
+        ("display-p3:0.99900,0.85000,0.70100,1.00000", true),
+        ("display-p3:1.00000,0.85000,0.70000,1.00000", true),
+        // Another space counts by its Display P3 value
+        ("srgb:0.84000,0.84000,0.84000,1.00000", false),
+        ("srgb:0.84900,0.84900,0.84900,1.00000", false),
+        ("srgb:0.85000,0.85000,0.85000,1.00000", true),
+        ("srgb:0.86000,0.86000,0.86000,1.00000", true),
+        ("gray:0.84900,1.00000", false),
+        ("gray:0.85000,1.00000", true),
+        ("srgb:1.00000,0.72000,0.72000,1.00000", false),
+        ("srgb:1.00000,0.74000,0.74000,1.00000", true),
+        ("srgb:0.72000,0.72000,1.00000,1.00000", false),
+        ("srgb:0.74000,0.74000,1.00000,1.00000", true),
+    ])
+    func lightLayerColor(fill: String, taken: Bool) throws {
+        let m = try Self.model(fill: Self.blueFill, layerFill: ["solid": fill])
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
+    /// The same with a gradient of two Display P3 grays as the layer's fill.
+    @Test("A layer's own gradient gives way in dark when both stops are light", arguments: [
+        (0.85, 0.85, true), (1.0, 0.85, true), (0.86, 0.9, true), (0.88, 0.92, true), (0.9, 0.9, true),
+        (0.85, 0.849, false), (0.849, 1.0, false), (0.852, 0.848, false), (1.0, 0.849, false),
+        (1.0, 0.84, false), (0.8, 1.0, false), (0.9, 0.8, false), (0.84, 0.88, false), (1.0, 0.6, false),
+    ])
+    func lightLayerGradient(top: Double, bottom: Double, taken: Bool) throws {
+        func gray(_ v: Double) -> String { String(format: "display-p3:%.5f,%.5f,%.5f,1.00000", v, v, v) }
+        let m = try Self.model(fill: Self.blueFill, layerFill: ["linear-gradient": [gray(top), gray(bottom)]])
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
+    @Test("A layer with a fill goes by the fill, one without by its shape")
+    func filledLayerShape() throws {
+        // A black and a gray circle with a white fill turn blue; a black one with an orange fill stays orange
+        let white = try Self.model(fill: Self.blueFill, layerFill: Self.whiteFill)
+        #expect(C.automaticDarkFill(white, layer: white.groups[0].layers[0], lightShape: false) == .solid(Self.blue))
+        let orange = try Self.model(fill: Self.blueFill, layerFill: Self.orangeFill)
+        #expect(C.automaticDarkFill(orange, layer: orange.groups[0].layers[0], lightShape: false) == nil)
+        let none = try Self.model(fill: Self.blueFill)
+        #expect(C.automaticDarkFill(none, layer: none.groups[0].layers[0], lightShape: false) == nil)
+        #expect(C.automaticDarkFill(none, layer: none.groups[0].layers[0], lightShape: true) == .solid(Self.blue))
+    }
+
+    @Test("A light layer fill takes the light background, whatever that is")
+    func lightLayerFillBackgrounds() throws {
+        // No fill in the icon: the white of the light background
+        let none = try Self.model(fill: nil, layerFill: Self.whiteFill)
+        #expect(C.automaticDarkFill(none, layer: none.groups[0].layers[0], lightShape: true) == .solid(C.white))
+        let orange = try Self.model(fill: nil, layerFill: Self.orangeFill)
+        #expect(C.automaticDarkFill(orange, layer: orange.groups[0].layers[0], lightShape: true) == nil)
+        // A gradient: that gradient
+        let gradient = try Self.model(
+            fill: ["linear-gradient": ["display-p3:0.00000,0.00000,1.00000,1.00000", "display-p3:1.00000,0.00000,0.00000,1.00000"]],
+            layerFill: Self.whiteFill)
+        #expect(C.automaticDarkFill(gradient, layer: gradient.groups[0].layers[0], lightShape: true)
+            == .gradient(Self.blue, Self.plainRed))
+        // Black: none, the layer stays white
+        let black = try Self.model(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layerFill: Self.whiteFill)
+        #expect(C.automaticDarkFill(black, layer: black.groups[0].layers[0], lightShape: true) == nil)
+    }
+
     // MARK: - automatic-gradient (actool 27.2, Xcode 27B52)
 
     static let navy = C.IconColor(colorSpaceID: 1, components: [0.125, 0.251, 0.376, 1])
