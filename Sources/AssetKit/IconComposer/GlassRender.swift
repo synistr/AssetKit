@@ -241,24 +241,35 @@ enum GlassRender {
 
     // MARK: compositing
 
-    /// Blend the group as a whole against the opaque backdrop. The channels stay
-    /// premultiplied until the final source-over, including along antialiased edges.
-    static func blendGroup(_ src: inout Image, over dst: Image, mode: UInt32, opacity: Float) {
+    /// The overlap uses the blend function. Outside the backdrop, keep the
+    /// source as drawn. The following source-over adds the uncovered backdrop.
+    static func blend(_ src: inout Image, over dst: Image, mode: UInt32, opacity: Float) {
         guard opacity != 1 || mode != 0 else { return }
+        // Mode numbers follow CGBlendMode. Icon Composer accepts these ten.
         func channel(_ s: Float, _ d: Float, _ a: Float) -> Float {
             switch mode {
-            case 1: return s * d                 // multiply
-            case 2: return s + d * (a - s)       // screen
-            case 4: return min(s, d * a)         // darken
-            case 5: return max(s, d * a)         // lighten
+            case 1: return s * d                                      // multiply
+            case 2: return s + d * (a - s)                            // screen
+            case 3: return d <= 0.5 ? 2 * s * d : a - 2 * (a - s) * (1 - d) // overlay
+            case 4: return min(s, d * a)                              // darken
+            case 5: return max(s, d * a)                              // lighten
+            case 8: return d * (2 * s + d * (a - 2 * s))              // soft light
+            case 9: return 2 * s <= a ? 2 * s * d : a - 2 * (a - s) * (1 - d) // hard light
+            case 26: return s + a * (d - 1)                           // plus darker on opaque
+            case 27: return s + a * d                                 // plus lighter on opaque
             default: return s
             }
         }
         for i in 0..<count where src.a[i] != 0 {
-            let a = src.a[i]
-            src.r[i] = channel(src.r[i], dst.r[i], a) * opacity
-            src.g[i] = channel(src.g[i], dst.g[i], a) * opacity
-            src.b[i] = channel(src.b[i], dst.b[i], a) * opacity
+            let a = src.a[i], da = dst.a[i]
+            func component(_ s: Float, _ d: Float) -> Float {
+                if mode == 0 || da == 0 { return s * opacity }
+                if da == 1 { return channel(s, d, a) * opacity }
+                return (s * (1 - da) + channel(s, d / da, a) * da) * opacity
+            }
+            src.r[i] = component(src.r[i], dst.r[i])
+            src.g[i] = component(src.g[i], dst.g[i])
+            src.b[i] = component(src.b[i], dst.b[i])
             src.a[i] *= opacity
         }
     }
@@ -284,16 +295,17 @@ enum GlassRender {
         }
     }
 
-    static func plusDarker(_ dst: inout Image, _ src: Image, alpha: Float) {
+    static func plus(_ dst: inout Image, _ src: Image, alpha: Float, darker: Bool) {
         guard alpha > 0 else { return }
         for i in 0..<count where src.a[i] != 0 {
             let sa = src.a[i] * alpha, da = dst.a[i]
             let oa = min(1, sa + da)
-            // The shadow can drive a component below zero. Keep that value
-            // when compositing translucent glass in extended sRGB.
-            dst.r[i] = oa - ((da - dst.r[i]) + (sa - src.r[i] * alpha))
-            dst.g[i] = oa - ((da - dst.g[i]) + (sa - src.g[i] * alpha))
-            dst.b[i] = oa - ((da - dst.b[i]) + (sa - src.b[i] * alpha))
+            // Both plus modes add coverage. Plus-darker subtracts the excess
+            // from each component, retaining negatives underneath translucent glass.
+            let excess = darker ? (sa + da) - oa : 0
+            dst.r[i] += src.r[i] * alpha - excess
+            dst.g[i] += src.g[i] * alpha - excess
+            dst.b[i] += src.b[i] * alpha - excess
             dst.a[i] = oa
         }
     }
@@ -715,11 +727,17 @@ enum GlassRender {
                         placed.r[i] = v; placed.g[i] = v; placed.b[i] = v
                     }
                 }
-                over(&content, placed)
-                if layer.glass(appearance) {
-                    over(&glassImage, placed)
-                    glass = true
+                let mode = C.blendModeWord(C.specializedValue(layer.blends, appearance: appearance))
+                let hasGlass = layer.glass(appearance)
+                if mode == 26 || mode == 27 {
+                    plus(&content, placed, alpha: 1, darker: mode == 26)
+                    if hasGlass { plus(&glassImage, placed, alpha: 1, darker: mode == 26) }
+                } else {
+                    blend(&placed, over: content, mode: mode, opacity: 1)
+                    over(&content, placed)
+                    if hasGlass { over(&glassImage, placed) }
                 }
+                glass = glass || hasGlass
             }
             guard minY < maxY else { continue }
             let bounds = (Float(minY), Float(maxY - minY))
@@ -743,13 +761,13 @@ enum GlassRender {
                 shadow.b = gaussian(shadow.b, sigma: 22.4)
             }
             let alpha: Float = colored ? opacity * 0.5 : opacity * 0.1
-            plusDarker(&canvas, shadow, alpha: alpha)
+            plus(&canvas, shadow, alpha: alpha, darker: true)
             let shape = sdf(content.a)
             if C.resolveBlur(group.blurs, appearance: appearance) > 0 {
                 let r = boxBlur(canvas.r, sigma: 64), g = boxBlur(canvas.g, sigma: 64), b = boxBlur(canvas.b, sigma: 64)
                 for i in 0..<count where shape.d[i] >= 0 { canvas.r[i] = r[i]; canvas.g[i] = g[i]; canvas.b[i] = b[i] }
             }
-            blendGroup(&content, over: canvas, mode: group.blendMode(appearance), opacity: groupOpacity)
+            blend(&content, over: canvas, mode: group.blendMode(appearance), opacity: groupOpacity)
             let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
             let mask = glass && tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil
             over(&canvas, content, mask: mask)

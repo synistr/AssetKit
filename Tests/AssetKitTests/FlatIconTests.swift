@@ -54,6 +54,35 @@ struct FlatIconTests {
         zip(pixel, expected).allSatisfy { abs($0 - $1) <= tolerance }
     }
 
+    @Test("Group blends use source coverage before compositing onto the background", arguments: [
+        ("overlay", [65, 92, 123]), ("soft-light", [63, 96, 135]), ("hard-light", [112, 92, 108]),
+        ("plus-darker", [25, 25, 52]), ("plus-lighter", [153, 153, 179]),
+    ])
+    func groupBlend(mode: String, expected: [Int]) throws {
+        let pixel = try Self.render(fill: ["solid": "srgb:0.2,0.4,0.6,1"], layer: [:],
+                                    group: ["blend-mode": mode], image: Self.square((204, 102, 51), alpha: 128))
+        #expect(Self.near(pixel(512, 640), expected), "\(pixel(512, 640))")
+    }
+
+    @Test("Layer blending respects a translucent backdrop inside the group", arguments: [
+        ("multiply", [74, 68, 65]), ("overlay", [97, 91, 100]), ("hard-light", [149, 91, 83]),
+        ("plus-darker", [64, 26, 26]), ("plus-lighter", [191, 153, 153]),
+    ])
+    func layerBlend(mode: String, expected: [Int]) throws {
+        let group: [String: Any] = [
+            "layers": [["image-name": "top.svg", "glass": false, "blend-mode": mode],
+                       ["image-name": "bottom.svg", "glass": false]],
+            "shadow": ["kind": "none", "opacity": 0], "translucency": ["enabled": false],
+        ]
+        let model = try C.parseModel(["fill": ["solid": "srgb:0.2,0.4,0.6,1"], "groups": [group]])
+        let images = ["top.svg": Self.square((204, 102, 51), alpha: 191),
+                      "bottom.svg": Self.square((51, 102, 153), alpha: 191)]
+        let bgra = C.render(model: model, images: images, appearance: nil)
+        let i = (384 * 1024 + 512) * 4
+        let actual = [Int(bgra[i + 2]), Int(bgra[i + 1]), Int(bgra[i])]
+        #expect(Self.near(actual, expected), "\(actual)")
+    }
+
     @Test("The two middle grays in one half-precision transfer bin render identically")
     func midGrayTransfer() throws {
         let lower = try Self.render(fill: ["solid": "srgb:0.5,0.5,0.5,1"])
