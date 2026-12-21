@@ -45,6 +45,12 @@ jobs:
           lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
           python3 probe/make_probes35.py "$lib"
           python3 probe/make_probes42.py "$lib"
+      - name: Check repeatability of original actool outputs and intermediate PNGs
+        if: always()
+        run: |
+          sw_vers
+          xcrun actool --version
+          python3 probe/make_probes49.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -53,3 +59,8 @@ jobs:
           path: |
             out/affine/*
             out/checks/*/notes.txt
+            out/repeat*/*/Assets.car
+            out/repeat*/*/stage*.png
+            out/checks/cjump/*.car
+            out/checks/cjump/stage-16-*.raw
+            out/checks/cjump/stage-18-*.raw

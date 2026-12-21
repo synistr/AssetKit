@@ -61,7 +61,7 @@ def collect(tmp,lib):
         for file in raw:
             step=int(file.name.split('-')[1])
             if short=='cjump':
-                retain=step in (11,12,13)
+                retain=step in (11,12,13,16,18)
             elif short in ('sw','sc'):
                 retain=step in (1,2,3,4,5)
             else:
