@@ -662,7 +662,8 @@ enum GlassRender {
                 let r = boxBlur(canvas.r, sigma: 64), g = boxBlur(canvas.g, sigma: 64), b = boxBlur(canvas.b, sigma: 64)
                 for i in 0..<count where shape.d[i] >= 0 { canvas.r[i] = r[i]; canvas.g[i] = g[i]; canvas.b[i] = b[i] }
             }
-            let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
+            // Translucency belongs to the glass material: a group without glass stays opaque.
+            let tr = glass ? C.resolveTranslucency(group.translucency, appearance: appearance) : 0
             over(&canvas, content, mask: tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil)
             if glass {
                 let field = sdf(glassImage.a)

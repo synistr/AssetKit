@@ -128,4 +128,13 @@ struct FlatIconTests {
             #expect(Self.near(pixel(512, y), [expected, expected, expected]), "row \(y): \(pixel(512, y))")
         }
     }
+
+    @Test("Translucency is for glass: a group without glass stays opaque")
+    func translucencyWithoutGlass() throws {
+        let pixel = try Self.render(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layer: [:],
+                                    group: ["translucency": ["enabled": true, "value": 0.5]], image: Self.disc(cy: 512, radius: 300))
+        for y in [300, 512, 732] {
+            #expect(Self.near(pixel(512, y), [255, 255, 255]), "row \(y): \(pixel(512, y))")
+        }
+    }
 }
