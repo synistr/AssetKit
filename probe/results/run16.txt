@@ -1,0 +1,360 @@
+px-ag-gray10
+  ISAppearanceTintable  stack: px-ag-gray10_Assets/Gradient-1 + px-ag-gray10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray10/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray10_Assets/system-dark + px-ag-gray10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray10/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: px-ag-gray10_Assets/Gradient-1 + px-ag-gray10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray10/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.1, 0.1, 0.1, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray10_Assets/Color-2; system-dark = gradient of px-ag-gray10_Assets/Color-3 and px-ag-gray10_Assets/Color-4
+px-ag-gray20
+  ISAppearanceTintable  stack: px-ag-gray20_Assets/Gradient-1 + px-ag-gray20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray20_Assets/system-dark + px-ag-gray20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray20/Group: layer fill px-ag-gray20_Assets/Gradient-1 = gradient of px-ag-gray20_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617932305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray20_Assets/Gradient-1 + px-ag-gray20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.2, 0.2, 0.2, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray20_Assets/Color-2; system-dark = gradient of px-ag-gray20_Assets/Color-3 and px-ag-gray20_Assets/Color-4
+px-ag-gray30
+  ISAppearanceTintable  stack: px-ag-gray30_Assets/Gradient-1 + px-ag-gray30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray30_Assets/system-dark + px-ag-gray30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray30/Group: layer fill px-ag-gray30_Assets/Gradient-1 = gradient of px-ag-gray30_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617933305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray30_Assets/Gradient-1 + px-ag-gray30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.3, 0.3, 0.3, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray30_Assets/Color-2; system-dark = gradient of px-ag-gray30_Assets/Color-3 and px-ag-gray30_Assets/Color-4
+px-ag-gray40
+  ISAppearanceTintable  stack: px-ag-gray40_Assets/Gradient-1 + px-ag-gray40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray40_Assets/system-dark + px-ag-gray40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray40/Group: layer fill px-ag-gray40_Assets/Gradient-1 = gradient of px-ag-gray40_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617934305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray40_Assets/Gradient-1 + px-ag-gray40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.4, 0.4, 0.4, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray40_Assets/Color-2; system-dark = gradient of px-ag-gray40_Assets/Color-3 and px-ag-gray40_Assets/Color-4
+px-ag-gray60
+  ISAppearanceTintable  stack: px-ag-gray60_Assets/Gradient-1 + px-ag-gray60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray60_Assets/system-dark + px-ag-gray60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray60/Group: layer fill px-ag-gray60_Assets/Gradient-1 = gradient of px-ag-gray60_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617936305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray60_Assets/Gradient-1 + px-ag-gray60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.6, 0.6, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray60_Assets/Color-2; system-dark = gradient of px-ag-gray60_Assets/Color-3 and px-ag-gray60_Assets/Color-4
+px-ag-gray65
+  ISAppearanceTintable  stack: px-ag-gray65_Assets/Gradient-1 + px-ag-gray65/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray65/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray65_Assets/system-dark + px-ag-gray65/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray65/Group: layer fill px-ag-gray65_Assets/Gradient-1 = gradient of px-ag-gray65_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617936355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray65_Assets/Gradient-1 + px-ag-gray65/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray65/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.65, 0.65, 0.65, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray65_Assets/Color-2; system-dark = gradient of px-ag-gray65_Assets/Color-3 and px-ag-gray65_Assets/Color-4
+px-ag-gray70
+  ISAppearanceTintable  stack: px-ag-gray70_Assets/Gradient-1 + px-ag-gray70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray70_Assets/system-dark + px-ag-gray70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray70/Group: layer fill px-ag-gray70_Assets/Gradient-1 = gradient of px-ag-gray70_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617937305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray70_Assets/Gradient-1 + px-ag-gray70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.7, 0.7, 0.7, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray70_Assets/Color-2; system-dark = gradient of px-ag-gray70_Assets/Color-3 and px-ag-gray70_Assets/Color-4
+px-ag-gray75
+  ISAppearanceTintable  stack: px-ag-gray75_Assets/Gradient-1 + px-ag-gray75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray75/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray75_Assets/system-dark + px-ag-gray75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray75/Group: layer fill px-ag-gray75_Assets/Gradient-1 = gradient of px-ag-gray75_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617937355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray75_Assets/Gradient-1 + px-ag-gray75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray75/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.75, 0.75, 0.75, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray75_Assets/Color-2; system-dark = gradient of px-ag-gray75_Assets/Color-3 and px-ag-gray75_Assets/Color-4
+px-ag-gray80
+  ISAppearanceTintable  stack: px-ag-gray80_Assets/Gradient-1 + px-ag-gray80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray80_Assets/system-dark + px-ag-gray80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray80/Group: layer fill px-ag-gray80_Assets/Gradient-1 = gradient of px-ag-gray80_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617938305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray80_Assets/Gradient-1 + px-ag-gray80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.8, 0.8, 0.8, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray80_Assets/Color-2; system-dark = gradient of px-ag-gray80_Assets/Color-3 and px-ag-gray80_Assets/Color-4
+px-ag-gray85
+  ISAppearanceTintable  stack: px-ag-gray85_Assets/Gradient-1 + px-ag-gray85/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray85/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray85_Assets/system-dark + px-ag-gray85/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray85/Group: layer fill px-ag-gray85_Assets/Gradient-1 = gradient of px-ag-gray85_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617938355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray85_Assets/Gradient-1 + px-ag-gray85/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray85/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.85, 0.85, 0.85, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray85_Assets/Color-2; system-dark = gradient of px-ag-gray85_Assets/Color-3 and px-ag-gray85_Assets/Color-4
+px-ag-gray90
+  ISAppearanceTintable  stack: px-ag-gray90_Assets/Gradient-1 + px-ag-gray90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray90/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray90_Assets/system-dark + px-ag-gray90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray90/Group: layer fill px-ag-gray90_Assets/Gradient-1 = gradient of px-ag-gray90_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617939305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray90_Assets/Gradient-1 + px-ag-gray90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray90/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.9, 0.9, 0.9, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray90_Assets/Color-2; system-dark = gradient of px-ag-gray90_Assets/Color-3 and px-ag-gray90_Assets/Color-4
+px-ag-gray95
+  ISAppearanceTintable  stack: px-ag-gray95_Assets/Gradient-1 + px-ag-gray95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-gray95/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-gray95_Assets/system-dark + px-ag-gray95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-gray95/Group: layer fill px-ag-gray95_Assets/Gradient-1 = gradient of px-ag-gray95_Assets/Color-2 | 0x3fc 010000000000000000000000000000001f00000070782d61672d6772617939355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-gray95_Assets/Gradient-1 + px-ag-gray95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-gray95/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.95, 0.95, 0.95, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-gray95_Assets/Color-2; system-dark = gradient of px-ag-gray95_Assets/Color-3 and px-ag-gray95_Assets/Color-4
+px-ag-p3-20-20-40
+  ISAppearanceTintable  stack: px-ag-p3-20-20-40_Assets/Gradient-1 + px-ag-p3-20-20-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-20-20-40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-20-20-40_Assets/system-dark + px-ag-p3-20-20-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-20-20-40/Group: layer fill px-ag-p3-20-20-40_Assets/Gradient-1 = gradient of px-ag-p3-20-20-40_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d32302d32302d34305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-20-20-40_Assets/Gradient-1 + px-ag-p3-20-20-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-20-20-40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.2, 0.2, 0.4, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-20-20-40_Assets/Color-2; system-dark = gradient of px-ag-p3-20-20-40_Assets/Color-3 and px-ag-p3-20-20-40_Assets/Color-4
+px-ag-p3-20-40-20
+  ISAppearanceTintable  stack: px-ag-p3-20-40-20_Assets/Gradient-1 + px-ag-p3-20-40-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-20-40-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-20-40-20_Assets/system-dark + px-ag-p3-20-40-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-20-40-20/Group: layer fill px-ag-p3-20-40-20_Assets/Gradient-1 = gradient of px-ag-p3-20-40-20_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d32302d34302d32305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-20-40-20_Assets/Gradient-1 + px-ag-p3-20-40-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-20-40-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.2, 0.4, 0.2, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-20-40-20_Assets/Color-2; system-dark = gradient of px-ag-p3-20-40-20_Assets/Color-3 and px-ag-p3-20-40-20_Assets/Color-4
+px-ag-p3-30-30-15
+  ISAppearanceTintable  stack: px-ag-p3-30-30-15_Assets/Gradient-1 + px-ag-p3-30-30-15/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-30-30-15/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-30-30-15_Assets/system-dark + px-ag-p3-30-30-15/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-30-30-15/Group: layer fill px-ag-p3-30-30-15_Assets/Gradient-1 = gradient of px-ag-p3-30-30-15_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d33302d33302d31355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-30-30-15_Assets/Gradient-1 + px-ag-p3-30-30-15/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-30-30-15/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.3, 0.3, 0.15, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-30-30-15_Assets/Color-2; system-dark = gradient of px-ag-p3-30-30-15_Assets/Color-3 and px-ag-p3-30-30-15_Assets/Color-4
+px-ag-p3-30-40-50
+  ISAppearanceTintable  stack: px-ag-p3-30-40-50_Assets/Gradient-1 + px-ag-p3-30-40-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-30-40-50/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-30-40-50_Assets/system-dark + px-ag-p3-30-40-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-30-40-50/Group: layer fill px-ag-p3-30-40-50_Assets/Gradient-1 = gradient of px-ag-p3-30-40-50_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d33302d34302d35305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-30-40-50_Assets/Gradient-1 + px-ag-p3-30-40-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-30-40-50/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.3, 0.4, 0.5, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-30-40-50_Assets/Color-2; system-dark = gradient of px-ag-p3-30-40-50_Assets/Color-3 and px-ag-p3-30-40-50_Assets/Color-4
+px-ag-p3-40-20-20
+  ISAppearanceTintable  stack: px-ag-p3-40-20-20_Assets/Gradient-1 + px-ag-p3-40-20-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-40-20-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-40-20-20_Assets/system-dark + px-ag-p3-40-20-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-40-20-20/Group: layer fill px-ag-p3-40-20-20_Assets/Gradient-1 = gradient of px-ag-p3-40-20-20_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d34302d32302d32305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-40-20-20_Assets/Gradient-1 + px-ag-p3-40-20-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-40-20-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.4, 0.2, 0.2, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-40-20-20_Assets/Color-2; system-dark = gradient of px-ag-p3-40-20-20_Assets/Color-3 and px-ag-p3-40-20-20_Assets/Color-4
+px-ag-p3-45-35-60
+  ISAppearanceTintable  stack: px-ag-p3-45-35-60_Assets/Gradient-1 + px-ag-p3-45-35-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-45-35-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-45-35-60_Assets/system-dark + px-ag-p3-45-35-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-45-35-60/Group: layer fill px-ag-p3-45-35-60_Assets/Gradient-1 = gradient of px-ag-p3-45-35-60_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d34352d33352d36305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-45-35-60_Assets/Gradient-1 + px-ag-p3-45-35-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-45-35-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.45, 0.35, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-45-35-60_Assets/Color-2; system-dark = gradient of px-ag-p3-45-35-60_Assets/Color-3 and px-ag-p3-45-35-60_Assets/Color-4
+px-ag-p3-50-25-10
+  ISAppearanceTintable  stack: px-ag-p3-50-25-10_Assets/Gradient-1 + px-ag-p3-50-25-10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-50-25-10/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-50-25-10_Assets/system-dark + px-ag-p3-50-25-10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-50-25-10/Group: layer fill px-ag-p3-50-25-10_Assets/Gradient-1 = gradient of px-ag-p3-50-25-10_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d35302d32352d31305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-50-25-10_Assets/Gradient-1 + px-ag-p3-50-25-10/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-50-25-10/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.5, 0.25, 0.1, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-50-25-10_Assets/Color-2; system-dark = gradient of px-ag-p3-50-25-10_Assets/Color-3 and px-ag-p3-50-25-10_Assets/Color-4
+px-ag-p3-50-35-20
+  ISAppearanceTintable  stack: px-ag-p3-50-35-20_Assets/Gradient-1 + px-ag-p3-50-35-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-50-35-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-50-35-20_Assets/system-dark + px-ag-p3-50-35-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-50-35-20/Group: layer fill px-ag-p3-50-35-20_Assets/Gradient-1 = gradient of px-ag-p3-50-35-20_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d35302d33352d32305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-50-35-20_Assets/Gradient-1 + px-ag-p3-50-35-20/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-50-35-20/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.5, 0.35, 0.2, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-50-35-20_Assets/Color-2; system-dark = gradient of px-ag-p3-50-35-20_Assets/Color-3 and px-ag-p3-50-35-20_Assets/Color-4
+px-ag-p3-50-45-40
+  ISAppearanceTintable  stack: px-ag-p3-50-45-40_Assets/Gradient-1 + px-ag-p3-50-45-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-50-45-40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-50-45-40_Assets/system-dark + px-ag-p3-50-45-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-50-45-40/Group: layer fill px-ag-p3-50-45-40_Assets/Gradient-1 = gradient of px-ag-p3-50-45-40_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d35302d34352d34305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-50-45-40_Assets/Gradient-1 + px-ag-p3-50-45-40/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-50-45-40/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.5, 0.45, 0.4, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-50-45-40_Assets/Color-2; system-dark = gradient of px-ag-p3-50-45-40_Assets/Color-3 and px-ag-p3-50-45-40_Assets/Color-4
+px-ag-p3-60-40-30
+  ISAppearanceTintable  stack: px-ag-p3-60-40-30_Assets/Gradient-1 + px-ag-p3-60-40-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-60-40-30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-60-40-30_Assets/system-dark + px-ag-p3-60-40-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-60-40-30/Group: layer fill px-ag-p3-60-40-30_Assets/Gradient-1 = gradient of px-ag-p3-60-40-30_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d36302d34302d33305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-60-40-30_Assets/Gradient-1 + px-ag-p3-60-40-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-60-40-30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.6, 0.4, 0.3, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-60-40-30_Assets/Color-2; system-dark = gradient of px-ag-p3-60-40-30_Assets/Color-3 and px-ag-p3-60-40-30_Assets/Color-4
+px-ag-p3-60-70-80
+  ISAppearanceTintable  stack: px-ag-p3-60-70-80_Assets/Gradient-1 + px-ag-p3-60-70-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-60-70-80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-60-70-80_Assets/system-dark + px-ag-p3-60-70-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-60-70-80/Group: layer fill px-ag-p3-60-70-80_Assets/Gradient-1 = gradient of px-ag-p3-60-70-80_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d36302d37302d38305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-60-70-80_Assets/Gradient-1 + px-ag-p3-60-70-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-60-70-80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.6, 0.7, 0.8, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-60-70-80_Assets/Color-2; system-dark = gradient of px-ag-p3-60-70-80_Assets/Color-3 and px-ag-p3-60-70-80_Assets/Color-4
+px-ag-p3-70-60-50
+  ISAppearanceTintable  stack: px-ag-p3-70-60-50_Assets/Gradient-1 + px-ag-p3-70-60-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-70-60-50/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-70-60-50_Assets/system-dark + px-ag-p3-70-60-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-70-60-50/Group: layer fill px-ag-p3-70-60-50_Assets/Gradient-1 = gradient of px-ag-p3-70-60-50_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d37302d36302d35305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-70-60-50_Assets/Gradient-1 + px-ag-p3-70-60-50/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-70-60-50/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.7, 0.6, 0.5, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-70-60-50_Assets/Color-2; system-dark = gradient of px-ag-p3-70-60-50_Assets/Color-3 and px-ag-p3-70-60-50_Assets/Color-4
+px-ag-p3-70-90-80
+  ISAppearanceTintable  stack: px-ag-p3-70-90-80_Assets/Gradient-1 + px-ag-p3-70-90-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-70-90-80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-70-90-80_Assets/system-dark + px-ag-p3-70-90-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-70-90-80/Group: layer fill px-ag-p3-70-90-80_Assets/Gradient-1 = gradient of px-ag-p3-70-90-80_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d37302d39302d38305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-70-90-80_Assets/Gradient-1 + px-ag-p3-70-90-80/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-70-90-80/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.7, 0.9, 0.8, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-70-90-80_Assets/Color-2; system-dark = gradient of px-ag-p3-70-90-80_Assets/Color-3 and px-ag-p3-70-90-80_Assets/Color-4
+px-ag-p3-75-65-55
+  ISAppearanceTintable  stack: px-ag-p3-75-65-55_Assets/Gradient-1 + px-ag-p3-75-65-55/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-75-65-55/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-75-65-55_Assets/system-dark + px-ag-p3-75-65-55/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-75-65-55/Group: layer fill px-ag-p3-75-65-55_Assets/Gradient-1 = gradient of px-ag-p3-75-65-55_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d37352d36352d35355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-75-65-55_Assets/Gradient-1 + px-ag-p3-75-65-55/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-75-65-55/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.75, 0.65, 0.55, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-75-65-55_Assets/Color-2; system-dark = gradient of px-ag-p3-75-65-55_Assets/Color-3 and px-ag-p3-75-65-55_Assets/Color-4
+px-ag-p3-75-75-90
+  ISAppearanceTintable  stack: px-ag-p3-75-75-90_Assets/Gradient-1 + px-ag-p3-75-75-90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-75-75-90/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-75-75-90_Assets/system-dark + px-ag-p3-75-75-90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-75-75-90/Group: layer fill px-ag-p3-75-75-90_Assets/Gradient-1 = gradient of px-ag-p3-75-75-90_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d37352d37352d39305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-75-75-90_Assets/Gradient-1 + px-ag-p3-75-75-90/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-75-75-90/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.75, 0.75, 0.9, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-75-75-90_Assets/Color-2; system-dark = gradient of px-ag-p3-75-75-90_Assets/Color-3 and px-ag-p3-75-75-90_Assets/Color-4
+px-ag-p3-80-70-60
+  ISAppearanceTintable  stack: px-ag-p3-80-70-60_Assets/Gradient-1 + px-ag-p3-80-70-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-80-70-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-80-70-60_Assets/system-dark + px-ag-p3-80-70-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-80-70-60/Group: layer fill px-ag-p3-80-70-60_Assets/Gradient-1 = gradient of px-ag-p3-80-70-60_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d38302d37302d36305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-80-70-60_Assets/Gradient-1 + px-ag-p3-80-70-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-80-70-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.8, 0.7, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-80-70-60_Assets/Color-2; system-dark = gradient of px-ag-p3-80-70-60_Assets/Color-3 and px-ag-p3-80-70-60_Assets/Color-4
+px-ag-p3-80-85-95
+  ISAppearanceTintable  stack: px-ag-p3-80-85-95_Assets/Gradient-1 + px-ag-p3-80-85-95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-80-85-95/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-80-85-95_Assets/system-dark + px-ag-p3-80-85-95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-80-85-95/Group: layer fill px-ag-p3-80-85-95_Assets/Gradient-1 = gradient of px-ag-p3-80-85-95_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d38302d38352d39355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-80-85-95_Assets/Gradient-1 + px-ag-p3-80-85-95/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-80-85-95/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.8, 0.85, 0.95, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-80-85-95_Assets/Color-2; system-dark = gradient of px-ag-p3-80-85-95_Assets/Color-3 and px-ag-p3-80-85-95_Assets/Color-4
+px-ag-p3-85-70-75
+  ISAppearanceTintable  stack: px-ag-p3-85-70-75_Assets/Gradient-1 + px-ag-p3-85-70-75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-85-70-75/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-85-70-75_Assets/system-dark + px-ag-p3-85-70-75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-85-70-75/Group: layer fill px-ag-p3-85-70-75_Assets/Gradient-1 = gradient of px-ag-p3-85-70-75_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d38352d37302d37355f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-85-70-75_Assets/Gradient-1 + px-ag-p3-85-70-75/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-85-70-75/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.85, 0.7, 0.75, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-85-70-75_Assets/Color-2; system-dark = gradient of px-ag-p3-85-70-75_Assets/Color-3 and px-ag-p3-85-70-75_Assets/Color-4
+px-ag-p3-90-80-70
+  ISAppearanceTintable  stack: px-ag-p3-90-80-70_Assets/Gradient-1 + px-ag-p3-90-80-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-90-80-70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-90-80-70_Assets/system-dark + px-ag-p3-90-80-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-90-80-70/Group: layer fill px-ag-p3-90-80-70_Assets/Gradient-1 = gradient of px-ag-p3-90-80-70_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d39302d38302d37305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-90-80-70_Assets/Gradient-1 + px-ag-p3-90-80-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-90-80-70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.9, 0.8, 0.7, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-90-80-70_Assets/Color-2; system-dark = gradient of px-ag-p3-90-80-70_Assets/Color-3 and px-ag-p3-90-80-70_Assets/Color-4
+px-ag-p3-95-90-60
+  ISAppearanceTintable  stack: px-ag-p3-95-90-60_Assets/Gradient-1 + px-ag-p3-95-90-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-p3-95-90-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-p3-95-90-60_Assets/system-dark + px-ag-p3-95-90-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-p3-95-90-60/Group: layer fill px-ag-p3-95-90-60_Assets/Gradient-1 = gradient of px-ag-p3-95-90-60_Assets/Color-2 | 0x3fc 010000000000000000000000000000002400000070782d61672d70332d39352d39302d36305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-p3-95-90-60_Assets/Gradient-1 + px-ag-p3-95-90-60/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-p3-95-90-60/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.95, 0.9, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-p3-95-90-60_Assets/Color-2; system-dark = gradient of px-ag-p3-95-90-60_Assets/Color-3 and px-ag-p3-95-90-60_Assets/Color-4
+px-ag-srgb-30-50-70
+  ISAppearanceTintable  stack: px-ag-srgb-30-50-70_Assets/Gradient-1 + px-ag-srgb-30-50-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-srgb-30-50-70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-srgb-30-50-70_Assets/system-dark + px-ag-srgb-30-50-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-srgb-30-50-70/Group: layer fill px-ag-srgb-30-50-70_Assets/Gradient-1 = gradient of px-ag-srgb-30-50-70_Assets/Color-2 | 0x3fc 010000000000000000000000000000002600000070782d61672d737267622d33302d35302d37305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-srgb-30-50-70_Assets/Gradient-1 + px-ag-srgb-30-50-70/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-srgb-30-50-70/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.3, 0.5, 0.7, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-srgb-30-50-70_Assets/Color-2; system-dark = gradient of px-ag-srgb-30-50-70_Assets/Color-3 and px-ag-srgb-30-50-70_Assets/Color-4
+px-ag-srgb-90-60-30
+  ISAppearanceTintable  stack: px-ag-srgb-90-60-30_Assets/Gradient-1 + px-ag-srgb-90-60-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-ag-srgb-90-60-30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: px-ag-srgb-90-60-30_Assets/system-dark + px-ag-srgb-90-60-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-ag-srgb-90-60-30/Group: layer fill px-ag-srgb-90-60-30_Assets/Gradient-1 = gradient of px-ag-srgb-90-60-30_Assets/Color-2 | 0x3fc 010000000000000000000000000000002600000070782d61672d737267622d39302d36302d33305f4173736574732f4772616469656e742d3100
+  UIAppearanceLight     stack: px-ag-srgb-90-60-30_Assets/Gradient-1 + px-ag-srgb-90-60-30/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-ag-srgb-90-60-30/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.9, 0.6, 0.3, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Gradient-1 = gradient of px-ag-srgb-90-60-30_Assets/Color-2; system-dark = gradient of px-ag-srgb-90-60-30_Assets/Color-3 and px-ag-srgb-90-60-30_Assets/Color-4
+px-lag-ag-dark
+  ISAppearanceTintable  stack: px-lag-ag-dark_Assets/Color-2 + px-lag-ag-dark/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-lag-ag-dark/Group: layer fill px-lag-ag-dark_Assets/Gradient-2 = gradient of px-lag-ag-dark_Assets/Color-5 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d61672d6461726b5f4173736574732f4772616469656e742d3200
+  UIAppearanceDark      stack: px-lag-ag-dark_Assets/system-dark + px-lag-ag-dark/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-lag-ag-dark/Group: layer fill px-lag-ag-dark_Assets/Gradient-2 = gradient of px-lag-ag-dark_Assets/Color-5 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d61672d6461726b5f4173736574732f4772616469656e742d3200
+  UIAppearanceLight     stack: px-lag-ag-dark_Assets/Color-2 + px-lag-ag-dark/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-lag-ag-dark/Group: layer fill px-lag-ag-dark_Assets/Gradient-2 = gradient of px-lag-ag-dark_Assets/Color-5 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d61672d6461726b5f4173736574732f4772616469656e742d3200
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [1.0, 1.0, 1.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.2, 0.3, 0.5, 1.0]; Gradient-2 = gradient of px-lag-ag-dark_Assets/Color-5; system-dark = gradient of px-lag-ag-dark_Assets/Color-3 and px-lag-ag-dark_Assets/Color-4
+px-lag-ag-light
+  ISAppearanceTintable  stack: px-lag-ag-light_Assets/Color-2 + px-lag-ag-light/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-lag-ag-light/Group: layer fill px-lag-ag-light_Assets/Gradient-2 = gradient of px-lag-ag-light_Assets/Color-5 | 0x3fc 010000000000000000000000000000002200000070782d6c61672d61672d6c696768745f4173736574732f4772616469656e742d3200
+  UIAppearanceDark      stack: px-lag-ag-light_Assets/system-dark + px-lag-ag-light/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-lag-ag-light/Group: layer fill px-lag-ag-light_Assets/Color-2 = color space 3 [1.0, 1.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000001f00000070782d6c61672d61672d6c696768745f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: px-lag-ag-light_Assets/Color-2 + px-lag-ag-light/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-lag-ag-light/Group: layer fill px-lag-ag-light_Assets/Gradient-2 = gradient of px-lag-ag-light_Assets/Color-5 | 0x3fc 010000000000000000000000000000002200000070782d6c61672d61672d6c696768745f4173736574732f4772616469656e742d3200
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [1.0, 1.0, 1.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.8, 0.85, 0.95, 1.0]; Gradient-2 = gradient of px-lag-ag-light_Assets/Color-5; system-dark = gradient of px-lag-ag-light_Assets/Color-3 and px-lag-ag-light_Assets/Color-4
+px-lag-lg-gray
+  ISAppearanceTintable  stack: px-lag-lg-gray_Assets/Color-2 + px-lag-lg-gray/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-lag-lg-gray/Group: layer fill px-lag-lg-gray_Assets/Gradient-2 = gradient of px-lag-lg-gray_Assets/Color-5 and px-lag-lg-gray_Assets/Color-6 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d6c672d677261795f4173736574732f4772616469656e742d3200
+  UIAppearanceDark      stack: px-lag-lg-gray_Assets/system-dark + px-lag-lg-gray/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-lag-lg-gray/Group: layer fill px-lag-lg-gray_Assets/Gradient-2 = gradient of px-lag-lg-gray_Assets/Color-5 and px-lag-lg-gray_Assets/Color-6 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d6c672d677261795f4173736574732f4772616469656e742d3200
+  UIAppearanceLight     stack: px-lag-lg-gray_Assets/Color-2 + px-lag-lg-gray/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-lag-lg-gray/Group: layer fill px-lag-lg-gray_Assets/Gradient-2 = gradient of px-lag-lg-gray_Assets/Color-5 and px-lag-lg-gray_Assets/Color-6 | 0x3fc 010000000000000000000000000000002100000070782d6c61672d6c672d677261795f4173736574732f4772616469656e742d3200
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [1.0, 1.0, 1.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.2, 0.2, 0.2, 1.0]; Color-6 = color space 3 [0.8, 0.8, 0.8, 1.0]; Gradient-2 = gradient of px-lag-lg-gray_Assets/Color-5 and px-lag-lg-gray_Assets/Color-6; system-dark = gradient of px-lag-lg-gray_Assets/Color-3 and px-lag-lg-gray_Assets/Color-4
+px-lag-lg-red-green
+  ISAppearanceTintable  stack: px-lag-lg-red-green_Assets/Color-2 + px-lag-lg-red-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-lag-lg-red-green/Group: layer fill px-lag-lg-red-green_Assets/Gradient-2 = gradient of px-lag-lg-red-green_Assets/Color-5 and px-lag-lg-red-green_Assets/Color-6 | 0x3fc 010000000000000000000000000000002600000070782d6c61672d6c672d7265642d677265656e5f4173736574732f4772616469656e742d3200
+  UIAppearanceDark      stack: px-lag-lg-red-green_Assets/system-dark + px-lag-lg-red-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-lag-lg-red-green/Group: layer fill px-lag-lg-red-green_Assets/Gradient-2 = gradient of px-lag-lg-red-green_Assets/Color-5 and px-lag-lg-red-green_Assets/Color-6 | 0x3fc 010000000000000000000000000000002600000070782d6c61672d6c672d7265642d677265656e5f4173736574732f4772616469656e742d3200
+  UIAppearanceLight     stack: px-lag-lg-red-green_Assets/Color-2 + px-lag-lg-red-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-lag-lg-red-green/Group: layer fill px-lag-lg-red-green_Assets/Gradient-2 = gradient of px-lag-lg-red-green_Assets/Color-5 and px-lag-lg-red-green_Assets/Color-6 | 0x3fc 010000000000000000000000000000002600000070782d6c61672d6c672d7265642d677265656e5f4173736574732f4772616469656e742d3200
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [1.0, 1.0, 1.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0]; Color-6 = color space 3 [0.0, 1.0, 0.0, 1.0]; Gradient-2 = gradient of px-lag-lg-red-green_Assets/Color-5 and px-lag-lg-red-green_Assets/Color-6; system-dark = gradient of px-lag-lg-red-green_Assets/Color-3 and px-lag-lg-red-green_Assets/Color-4
+px-mix-p3-blue-on-yellow
+  ISAppearanceTintable  stack: px-mix-p3-blue-on-yellow_Assets/Color-2 + px-mix-p3-blue-on-yellow/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-mix-p3-blue-on-yellow/Group: layer fill px-mix-p3-blue-on-yellow_Assets/Color-5 = color space 3 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d70332d626c75652d6f6e2d79656c6c6f775f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-mix-p3-blue-on-yellow_Assets/system-dark + px-mix-p3-blue-on-yellow/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-mix-p3-blue-on-yellow/Group: layer fill px-mix-p3-blue-on-yellow_Assets/Color-5 = color space 3 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d70332d626c75652d6f6e2d79656c6c6f775f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-mix-p3-blue-on-yellow_Assets/Color-2 + px-mix-p3-blue-on-yellow/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-mix-p3-blue-on-yellow/Group: layer fill px-mix-p3-blue-on-yellow_Assets/Color-5 = color space 3 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d70332d626c75652d6f6e2d79656c6c6f775f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [1.0, 1.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.0, 0.0, 1.0, 1.0]; system-dark = gradient of px-mix-p3-blue-on-yellow_Assets/Color-3 and px-mix-p3-blue-on-yellow_Assets/Color-4
+px-mix-p3-red-on-green
+  ISAppearanceTintable  stack: px-mix-p3-red-on-green_Assets/Color-2 + px-mix-p3-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-mix-p3-red-on-green/Group: layer fill px-mix-p3-red-on-green_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002600000070782d6d69782d70332d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-mix-p3-red-on-green_Assets/system-dark + px-mix-p3-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-mix-p3-red-on-green/Group: layer fill px-mix-p3-red-on-green_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002600000070782d6d69782d70332d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-mix-p3-red-on-green_Assets/Color-2 + px-mix-p3-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-mix-p3-red-on-green/Group: layer fill px-mix-p3-red-on-green_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002600000070782d6d69782d70332d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 1.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0]; system-dark = gradient of px-mix-p3-red-on-green_Assets/Color-3 and px-mix-p3-red-on-green_Assets/Color-4
+px-mix-srgb-red-on-green
+  ISAppearanceTintable  stack: px-mix-srgb-red-on-green_Assets/Color-2 + px-mix-srgb-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-mix-srgb-red-on-green/Group: layer fill px-mix-srgb-red-on-green_Assets/Color-5 = color space 1 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d737267622d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-mix-srgb-red-on-green_Assets/system-dark + px-mix-srgb-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-mix-srgb-red-on-green/Group: layer fill px-mix-srgb-red-on-green_Assets/Color-5 = color space 1 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d737267622d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-mix-srgb-red-on-green_Assets/Color-2 + px-mix-srgb-red-on-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-mix-srgb-red-on-green/Group: layer fill px-mix-srgb-red-on-green_Assets/Color-5 = color space 1 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002800000070782d6d69782d737267622d7265642d6f6e2d677265656e5f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.0, 1.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 1 [1.0, 0.0, 0.0, 1.0]; system-dark = gradient of px-mix-srgb-red-on-green_Assets/Color-3 and px-mix-srgb-red-on-green_Assets/Color-4
+px-tint-p3-green
+  ISAppearanceTintable  stack: px-tint-p3-green_Assets/Color-2 + px-tint-p3-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-tint-p3-green/Group: layer fill px-tint-p3-green_Assets/Color-5 = color space 3 [0.0, 1.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002000000070782d74696e742d70332d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-tint-p3-green_Assets/system-dark + px-tint-p3-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-tint-p3-green/Group: layer fill px-tint-p3-green_Assets/Color-5 = color space 3 [0.0, 1.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002000000070782d74696e742d70332d677265656e5f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-tint-p3-green_Assets/Color-2 + px-tint-p3-green/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-tint-p3-green/Group: layer fill px-tint-p3-green_Assets/Color-5 = color space 3 [0.0, 1.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000002000000070782d74696e742d70332d677265656e5f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 0.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.0, 1.0, 0.0, 1.0]; system-dark = gradient of px-tint-p3-green_Assets/Color-3 and px-tint-p3-green_Assets/Color-4
+px-tint-p3-red
+  ISAppearanceTintable  stack: px-tint-p3-red_Assets/Color-2 + px-tint-p3-red/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-tint-p3-red/Group: layer fill px-tint-p3-red_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000001e00000070782d74696e742d70332d7265645f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-tint-p3-red_Assets/system-dark + px-tint-p3-red/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-tint-p3-red/Group: layer fill px-tint-p3-red_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000001e00000070782d74696e742d70332d7265645f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-tint-p3-red_Assets/Color-2 + px-tint-p3-red/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-tint-p3-red/Group: layer fill px-tint-p3-red_Assets/Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0] | 0x3fc 010000000000000000000000000000001e00000070782d74696e742d70332d7265645f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 0.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [1.0, 0.0, 0.0, 1.0]; system-dark = gradient of px-tint-p3-red_Assets/Color-3 and px-tint-p3-red_Assets/Color-4
+px-tint-p3-teal
+  ISAppearanceTintable  stack: px-tint-p3-teal_Assets/Color-2 + px-tint-p3-teal/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-tint-p3-teal/Group: layer fill px-tint-p3-teal_Assets/Color-5 = color space 3 [0.2, 0.6, 0.6, 1.0] | 0x3fc 010000000000000000000000000000001f00000070782d74696e742d70332d7465616c5f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-tint-p3-teal_Assets/system-dark + px-tint-p3-teal/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-tint-p3-teal/Group: layer fill px-tint-p3-teal_Assets/Color-5 = color space 3 [0.2, 0.6, 0.6, 1.0] | 0x3fc 010000000000000000000000000000001f00000070782d74696e742d70332d7465616c5f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-tint-p3-teal_Assets/Color-2 + px-tint-p3-teal/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-tint-p3-teal/Group: layer fill px-tint-p3-teal_Assets/Color-5 = color space 3 [0.2, 0.6, 0.6, 1.0] | 0x3fc 010000000000000000000000000000001f00000070782d74696e742d70332d7465616c5f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 0.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 3 [0.2, 0.6, 0.6, 1.0]; system-dark = gradient of px-tint-p3-teal_Assets/Color-3 and px-tint-p3-teal_Assets/Color-4
+px-tint-srgb-blue
+  ISAppearanceTintable  stack: px-tint-srgb-blue_Assets/Color-2 + px-tint-srgb-blue/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group px-tint-srgb-blue/Group: layer fill px-tint-srgb-blue_Assets/Color-5 = color space 1 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002100000070782d74696e742d737267622d626c75655f4173736574732f436f6c6f722d3500
+  UIAppearanceDark      stack: px-tint-srgb-blue_Assets/system-dark + px-tint-srgb-blue/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group px-tint-srgb-blue/Group: layer fill px-tint-srgb-blue_Assets/Color-5 = color space 1 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002100000070782d74696e742d737267622d626c75655f4173736574732f436f6c6f722d3500
+  UIAppearanceLight     stack: px-tint-srgb-blue_Assets/Color-2 + px-tint-srgb-blue/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group px-tint-srgb-blue/Group: layer fill px-tint-srgb-blue_Assets/Color-5 = color space 1 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000000000000000000002100000070782d74696e742d737267622d626c75655f4173736574732f436f6c6f722d3500
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 0.0, 0.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; Color-5 = color space 1 [0.0, 0.0, 1.0, 1.0]; system-dark = gradient of px-tint-srgb-blue_Assets/Color-3 and px-tint-srgb-blue_Assets/Color-4
