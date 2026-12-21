@@ -1,0 +1,136 @@
+svg-draw-a
+  ISAppearanceTintable  stack: svg-draw-a_Assets/Color-2 + svg-draw-a/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-a/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-a_Assets/system-dark + svg-draw-a/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-a/Group: layer fill svg-draw-a_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 010000000000000000000000000000001a0000007376672d647261772d615f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-a_Assets/Color-2 + svg-draw-a/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-a/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-a_Assets/Color-3 and svg-draw-a_Assets/Color-4
+svg-draw-fade
+  ISAppearanceTintable  stack: svg-draw-fade_Assets/Color-2 + svg-draw-fade/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-fade/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-fade_Assets/system-dark + svg-draw-fade/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-fade/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-fade_Assets/Color-2 + svg-draw-fade/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-fade/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-fade_Assets/Color-3 and svg-draw-fade_Assets/Color-4
+svg-draw-fade-both
+  ISAppearanceTintable  stack: svg-draw-fade-both_Assets/Color-2 + svg-draw-fade-both/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-fade-both/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-fade-both_Assets/system-dark + svg-draw-fade-both/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-fade-both/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-fade-both_Assets/Color-2 + svg-draw-fade-both/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-fade-both/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-fade-both_Assets/Color-3 and svg-draw-fade-both_Assets/Color-4
+svg-draw-fade-half
+  ISAppearanceTintable  stack: svg-draw-fade-half_Assets/Color-2 + svg-draw-fade-half/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-fade-half/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-fade-half_Assets/system-dark + svg-draw-fade-half/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-fade-half/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-fade-half_Assets/Color-2 + svg-draw-fade-half/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-fade-half/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-fade-half_Assets/Color-3 and svg-draw-fade-half_Assets/Color-4
+svg-draw-g
+  ISAppearanceTintable  stack: svg-draw-g_Assets/Color-2 + svg-draw-g/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-g/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-g_Assets/system-dark + svg-draw-g/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-g/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-g_Assets/Color-2 + svg-draw-g/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-g/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-g_Assets/Color-3 and svg-draw-g_Assets/Color-4
+svg-draw-hex
+  ISAppearanceTintable  stack: svg-draw-hex_Assets/Color-2 + svg-draw-hex/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-hex/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-hex_Assets/system-dark + svg-draw-hex/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-hex/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-hex_Assets/Color-2 + svg-draw-hex/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-hex/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-hex_Assets/Color-3 and svg-draw-hex_Assets/Color-4
+svg-draw-hsl
+  ISAppearanceTintable  stack: svg-draw-hsl_Assets/Color-2 + svg-draw-hsl/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-hsl/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-hsl_Assets/system-dark + svg-draw-hsl/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-hsl/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-hsl_Assets/Color-2 + svg-draw-hsl/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-hsl/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-hsl_Assets/Color-3 and svg-draw-hsl_Assets/Color-4
+svg-draw-hues
+  ISAppearanceTintable  stack: svg-draw-hues_Assets/Color-2 + svg-draw-hues/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-hues/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-hues_Assets/system-dark + svg-draw-hues/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-hues/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-hues_Assets/Color-2 + svg-draw-hues/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-hues/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-hues_Assets/Color-3 and svg-draw-hues_Assets/Color-4
+svg-draw-rise
+  ISAppearanceTintable  stack: svg-draw-rise_Assets/Color-2 + svg-draw-rise/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-rise/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-rise_Assets/system-dark + svg-draw-rise/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-rise/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-rise_Assets/Color-2 + svg-draw-rise/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-rise/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-rise_Assets/Color-3 and svg-draw-rise_Assets/Color-4
+svg-draw-stop-attr-1
+  ISAppearanceTintable  stack: svg-draw-stop-attr-1_Assets/Color-2 + svg-draw-stop-attr-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-attr-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-attr-1_Assets/system-dark + svg-draw-stop-attr-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-attr-1/Group: layer fill svg-draw-stop-attr-1_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 01000000000000000000000000000000240000007376672d647261772d73746f702d617474722d315f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-stop-attr-1_Assets/Color-2 + svg-draw-stop-attr-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-attr-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-attr-1_Assets/Color-3 and svg-draw-stop-attr-1_Assets/Color-4
+svg-draw-stop-attr-2
+  ISAppearanceTintable  stack: svg-draw-stop-attr-2_Assets/Color-2 + svg-draw-stop-attr-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-attr-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-attr-2_Assets/system-dark + svg-draw-stop-attr-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-attr-2/Group: layer fill svg-draw-stop-attr-2_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 01000000000000000000000000000000240000007376672d647261772d73746f702d617474722d325f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-stop-attr-2_Assets/Color-2 + svg-draw-stop-attr-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-attr-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-attr-2_Assets/Color-3 and svg-draw-stop-attr-2_Assets/Color-4
+svg-draw-stop-class-1
+  ISAppearanceTintable  stack: svg-draw-stop-class-1_Assets/Color-2 + svg-draw-stop-class-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-class-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-class-1_Assets/system-dark + svg-draw-stop-class-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-class-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-stop-class-1_Assets/Color-2 + svg-draw-stop-class-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-class-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-class-1_Assets/Color-3 and svg-draw-stop-class-1_Assets/Color-4
+svg-draw-stop-class-2
+  ISAppearanceTintable  stack: svg-draw-stop-class-2_Assets/Color-2 + svg-draw-stop-class-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-class-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-class-2_Assets/system-dark + svg-draw-stop-class-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-class-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-stop-class-2_Assets/Color-2 + svg-draw-stop-class-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-class-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-class-2_Assets/Color-3 and svg-draw-stop-class-2_Assets/Color-4
+svg-draw-stop-style-1
+  ISAppearanceTintable  stack: svg-draw-stop-style-1_Assets/Color-2 + svg-draw-stop-style-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-style-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-style-1_Assets/system-dark + svg-draw-stop-style-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-style-1/Group: layer fill svg-draw-stop-style-1_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 01000000000000000000000000000000250000007376672d647261772d73746f702d7374796c652d315f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-stop-style-1_Assets/Color-2 + svg-draw-stop-style-1/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-style-1/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-style-1_Assets/Color-3 and svg-draw-stop-style-1_Assets/Color-4
+svg-draw-stop-style-2
+  ISAppearanceTintable  stack: svg-draw-stop-style-2_Assets/Color-2 + svg-draw-stop-style-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-stop-style-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-stop-style-2_Assets/system-dark + svg-draw-stop-style-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-stop-style-2/Group: layer fill svg-draw-stop-style-2_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 01000000000000000000000000000000250000007376672d647261772d73746f702d7374796c652d325f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-stop-style-2_Assets/Color-2 + svg-draw-stop-style-2/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-stop-style-2/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-stop-style-2_Assets/Color-3 and svg-draw-stop-style-2_Assets/Color-4
+svg-draw-switch
+  ISAppearanceTintable  stack: svg-draw-switch_Assets/Color-2 + svg-draw-switch/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-switch/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-switch_Assets/system-dark + svg-draw-switch/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-switch/Group: layer fill svg-draw-switch_Assets/Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0] | 0x3fc 010000000000000000000000000000001f0000007376672d647261772d7377697463685f4173736574732f436f6c6f722d3200
+  UIAppearanceLight     stack: svg-draw-switch_Assets/Color-2 + svg-draw-switch/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-switch/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-switch_Assets/Color-3 and svg-draw-switch_Assets/Color-4
+svg-draw-symbol
+  ISAppearanceTintable  stack: svg-draw-symbol_Assets/Color-2 + svg-draw-symbol/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  ISAppearanceTintable  group svg-draw-symbol/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceDark      stack: svg-draw-symbol_Assets/system-dark + svg-draw-symbol/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceDark      group svg-draw-symbol/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  UIAppearanceLight     stack: svg-draw-symbol_Assets/Color-2 + svg-draw-symbol/Group | 0x3fc 34 0x3fd 48 0x3fe 32 bytes
+  UIAppearanceLight     group svg-draw-symbol/Group: layer fill none | 0x3fc 010000000000000000000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 1 [0.2, 0.4, 0.6, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of svg-draw-symbol_Assets/Color-3 and svg-draw-symbol_Assets/Color-4
