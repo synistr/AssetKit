@@ -98,6 +98,22 @@ public enum IconComposerCompiler {
         var hiddens: [[String: Any]] = []
         /// The group's "name" in icon.json (Element X's "Background"): its facet is "<icon>/<name>"
         var name: String? = nil
+
+        func hidden(_ appearance: Appearance?) -> Bool {
+            specializedValue(hiddens, appearance: appearance) as? Bool == true
+        }
+
+        func opacity(_ appearance: Appearance?) -> Float {
+            hidden(appearance) ? 0 : resolveOpacity(opacities, appearance: appearance)
+        }
+
+        func blendMode(_ appearance: Appearance?) -> UInt32 {
+            blendModeWord(specializedValue(blends, appearance: appearance))
+        }
+
+        func specular(_ appearance: Appearance?) -> Bool {
+            specializedValue(speculars, appearance: appearance) as? Bool ?? true
+        }
     }
 
     struct IconModel {
@@ -130,6 +146,7 @@ public enum IconComposerCompiler {
     static func parseModel(_ json: [String: Any]) throws -> IconModel {
         var groups: [Group] = []
         for group in json["groups"] as? [[String: Any]] ?? [] {
+            guard group["hidden"] as? Bool != true else { continue }
             let groupPosition = group["position"] as? [String: Any] ?? [:]
             let groupTranslation = jsonDoubles(groupPosition["translation-in-points"])
             var layers: [Layer] = []
@@ -614,9 +631,6 @@ public enum IconComposerCompiler {
         func blendWord(_ layer: Layer, _ appearance: Appearance?) -> UInt32 {
             blendModeWord(specializedValue(layer.blends, appearance: appearance))
         }
-        func hidden(_ group: Group, _ appearance: Appearance?) -> Bool {
-            specializedValue(group.hiddens, appearance: appearance) as? Bool == true
-        }
 
         // The single layer image rendition, shared by every group.
         var imageRenditions: [Rendition] = []
@@ -679,7 +693,7 @@ public enum IconComposerCompiler {
                         blendMode: blendWord(layer, appearance),
                         opacity: resolveOpacity(layer.opacities, appearance: appearance),
                         fillName: name,
-                        hasLighting: layer.glass && !hidden(group, appearance))
+                        hasLighting: layer.glass && !group.hidden(appearance))
                 }
                 groupRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1,
@@ -710,9 +724,9 @@ public enum IconComposerCompiler {
                     translucency: resolveTranslucency(group.translucency, appearance: appearance),
                     shadowStyle: shadow.style,
                     shadowOpacity: shadow.opacity,
-                    blendMode: blendModeWord(specializedValue(group.blends, appearance: appearance)),
-                    opacity: hidden(group, appearance) ? 0 : resolveOpacity(group.opacities, appearance: appearance),
-                    specular: specializedValue(group.speculars, appearance: appearance) as? Bool ?? true))
+                    blendMode: group.blendMode(appearance),
+                    opacity: group.opacity(appearance),
+                    specular: group.specular(appearance)))
             }
             stackRenditions.append(Rendition(
                 name: input.name, idiom: .universal, scale: .x1,

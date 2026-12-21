@@ -535,6 +535,34 @@ struct IconComposerFillTests {
 
     // MARK: - A group's values per appearance (actool 27.3)
 
+    @Test("The flat icon composites groups in their own appearance", arguments: [
+        (#"{"opacity":0.5}"#, Appearance.tinted, 53),
+        (#"{"blend-mode":"multiply"}"#, .tinted, 0),
+        (#"{"blend-mode":"multiply","opacity":0.5}"#, .tinted, 0),
+        (#"{"blend-mode":"screen"}"#, .tinted, 105),
+        (#"{"blend-mode":"lighten"}"#, .tinted, 105),
+        (#"{"hidden-specializations":[{"appearance":"dark","value":true}]}"#, .dark, 34),
+        (#"{"hidden-specializations":[{"appearance":"dark","value":true}]}"#, .tinted, 105),
+    ])
+    func flatGroup(keys: String, appearance: Appearance, center: Int) throws {
+        var group = try #require(try JSONSerialization.jsonObject(with: Data(keys.utf8)) as? [String: Any])
+        group["layers"] = [["image-name": "shape.svg", "glass": false, "fill": ["solid": "srgb:0.8,0.3,0.2,1"]]]
+        group["shadow"] = ["kind": "none", "opacity": 0]
+        group["translucency"] = ["enabled": false, "value": 0]
+        let model = try C.parseModel(["groups": [group], "fill": ["solid": "srgb:0.2,0.6,0.4,1"]])
+        let image = C.LoadedImage(width: 1024, height: 1024,
+                                  pixels: Array(repeating: C.Pixel(r: 255, g: 255, b: 255, a: 255), count: 1024 * 1024))
+        let bgra = C.render(model: model, images: ["shape.svg": image], appearance: appearance)
+        let i = (512 * 1024 + 512) * 4
+        #expect(bgra[i..<(i + 3)].allSatisfy { abs(Int($0) - center) <= 1 }, "\(bgra[i..<(i + 3)])")
+    }
+
+    @Test("A group hidden outright is absent from every stack")
+    func hiddenGroup() throws {
+        let model = try C.parseModel(["groups": [["hidden": true, "layers": [["image-name": "unused.svg"]]]]])
+        #expect(model.groups.isEmpty)
+    }
+
     static let groupRows: [(String, [String])] = [
         (#"{"translucency": {"enabled": true, "value": 0.5}}"#, ["0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1"]),
         (#"{"shadow": {"kind": "neutral", "opacity": 0.5}}"#, ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
