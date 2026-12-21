@@ -29,7 +29,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun actool --version
-          python3 probe/make_probes13.py probes13
+          python3 probe/make_probes14.py probes14
           for icon in probes13/*.icon; do
             name=$(basename "$icon" .icon)
             mkdir -p "out/$name"
