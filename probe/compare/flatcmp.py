@@ -9,7 +9,7 @@ from flatdiff import flats
 
 W = Path(__file__).parent
 SETS = {"all": "apple/all", "set12": "apple/set12", "set13": "apple/run13/out", "set14": "apple/run14/out",
-        "set15": "apple/run15/out", "set16": "apple/run16/out"}
+        "set15": "apple/run15/out", "set16": "apple/run16/out", "set17": "apple/run17/out"}
 
 
 def mean(x, y):
