@@ -176,10 +176,8 @@ public enum IconComposerCompiler {
                 if opacities.isEmpty, let opacity = layer["opacity"] {
                     opacities = [["value": opacity]]
                 }
-                var fills = layer["fill-specializations"] as? [[String: Any]] ?? []
-                if fills.isEmpty, let fill = layer["fill"] {
-                    fills = [["value": fill]]
-                }
+                // A plain fill wins over fill-specializations, here as for the icon
+                let fills = layer["fill"].map { [["value": $0]] } ?? layer["fill-specializations"] as? [[String: Any]] ?? []
                 var blends = layer["blend-mode-specializations"] as? [[String: Any]] ?? []
                 if let mode = layer["blend-mode"] as? String, !blends.contains(where: { $0["appearance"] == nil }) {
                     blends.insert(["value": mode], at: 0)
@@ -223,11 +221,10 @@ public enum IconComposerCompiler {
                 hiddens: specializations("hidden"),
                 name: group["name"] as? String))
         }
-        var fills = json["fill-specializations"] as? [[String: Any]] ?? []
-        if fills.isEmpty, let fill = json["fill"] {
-            // A bare fill is the light background (`backgroundFill` has the dark one)
-            fills = [["value": fill]]
-        }
+        // A plain fill is the light background (`backgroundFill` has the dark
+        // one), and wins over fill-specializations: actool 27.3 reads only the
+        // fill of an icon with both, dark entry included.
+        let fills = json["fill"].map { [["value": $0]] } ?? json["fill-specializations"] as? [[String: Any]] ?? []
         return IconModel(fills: fills, groups: groups)
     }
 
