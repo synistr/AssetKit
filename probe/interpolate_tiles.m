@@ -42,7 +42,8 @@ int main(int argc,char **argv){
   id<MTLBuffer> data=[device newBufferWithLength:1024*1024*16*sizeof(float) options:MTLResourceStorageModeShared];
   uint16_t ids[]={4,0,5,1,6,2,7,3,4,0, 0,1,3,2};
   id<MTLBuffer> indices=[device newBufferWithBytes:ids length:sizeof(ids) options:MTLResourceStorageModeShared];
-  for(int mode=0;mode<3;mode++) {
+  BOOL fitting=argc>3;
+  for(int mode=0;mode<(fitting?1:3);mode++) {
    MTLCompileOptions *opts=[MTLCompileOptions new];
    opts.mathMode=MTLMathModeFast;
    id<MTLLibrary> lib=[device newLibraryWithSource:src options:opts error:&err];
@@ -58,8 +59,19 @@ int main(int argc,char **argv){
    pipeline.colorAttachments[0].pixelFormat=MTLPixelFormatRGBA16Float;
    id<MTLRenderPipelineState> state=[device newRenderPipelineStateWithDescriptor:pipeline error:&err];
    if(!state){puts(err.description.UTF8String);return 4;}
-   for(int i=0;i<11;i++)@autoreleasepool{
+   for(int i=0;i<(fitting?17:11);i++)@autoreleasepool{
     Draw d=attrs(i==9 ? 1 : (i==10 ? 4 : i));d.mode=mode+(i>8 ? 4 : 0);
+    if(fitting){
+        if(i>10){
+            float radius=(float[]){300,300,210,150,12,70.3125f}[i-11];
+            float extent=i==16?177:2*radius+2;
+            float w=i==12?extent:6*radius;
+            if(i==16)w=2*radius+2;
+            d=(Draw){2*w/extent,1,0,0,radius*(1/w),0,0,extent*.5f,4};
+        }
+        d.mode+=8;
+        if(i<=8)d.mode+=8;
+    }
     id<MTLBuffer> corners=[device newBufferWithLength:320 options:MTLResourceStorageModeShared];
     printf("test %d %d scale %.9g aspect %.9g end %.9g inset %.9g\n",mode,i,d.scale,d.aspect,d.end,d.inset);
     MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
@@ -85,7 +97,8 @@ int main(int argc,char **argv){
     fwrite(corners.contents,1,320,f);
     unsigned n=(unsigned)(2*d.angleScale);
     for(unsigned y=0;y<n;y++) {
-      if(mode<2&&(y%32>1&&y%32<30))continue;
+      if(fitting){if(i!=11&&i!=12&&y%32!=0&&y%32!=31)continue;}
+      else if(mode<2&&(y%32>1&&y%32<30))continue;
       if(mode==2 && (y/32)%8 != 0 && y<n-32)continue;
       fwrite(p+16*y*1024,64,n,f);
     }

@@ -32,7 +32,7 @@ vertex SamplePoint sampleVertices(uint i [[vertex_id]],constant Draw &p [[buffer
     const uint order[10]={4,0,5,1,6,2,7,3,4,0};
     const uint square[4]={0,1,3,2};
     const uint mirror[4]={1,0,2,3};
-    uint j=p.inset==0?(p.mode>=4?mirror[i]:square[i]):order[i];
+    uint j=p.inset==0?((p.mode&4u)?mirror[i]:square[i]):order[i];
     float2 q = origin[j%4];
     if (j>=4) {
         float2 offset=float2(p.inset/p.aspect,p.inset);
@@ -52,6 +52,7 @@ fragment half4 sampleQuad(Hit v [[stage_in]],constant Draw &p [[buffer(0)]],devi
     uint2 pixel = uint2(v.position.xy);
     float2 center = float2(pixel & 31u) + .5f;
     float2 origin = -center;
+    if(p.mode>=8)origin+=.5f;
     uint index=pixel.y*1024+pixel.x;
     if ((p.mode&3u) < 2) {
         samples[index].coordinates=v.coord.interpolate_at_center();
