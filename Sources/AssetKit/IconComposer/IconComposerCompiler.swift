@@ -113,11 +113,15 @@ public enum IconComposerCompiler {
         var layers: [Layer]
         var scale: Double
         var translation: (Double, Double)
-        var blurStrength: Double
-        var shadowStyle: UInt32
-        var shadowOpacity: Double
-        var shadowKind: String?
+        /// Specializations, the plain key's value first when there is one
+        /// (`resolveShadow`, `resolveBlur`, `resolveTranslucency`).
+        var shadows: [[String: Any]]
+        var blurs: [[String: Any]]
         var translucency: [[String: Any]]
+        var opacities: [[String: Any]] = []
+        var blends: [[String: Any]] = []
+        var speculars: [[String: Any]] = []
+        var hiddens: [[String: Any]] = []
         /// The group's "name" in icon.json (Element X's "Background"): its facet is "<icon>/<name>"
         var name: String? = nil
     }
@@ -194,10 +198,14 @@ public enum IconComposerCompiler {
                     glasses: layer["glass"].map { [["value": $0]] }
                         ?? layer["glass-specializations"] as? [[String: Any]] ?? []))
             }
-            let shadow = group["shadow"] as? [String: Any]
-            let blur = (group["blur-material"] as? NSNumber)?.doubleValue
-                ?? (group["blur-material-specializations"] as? [[String: Any]] ?? [])
-                    .first { $0["appearance"] == nil }.flatMap { ($0["value"] as? NSNumber)?.doubleValue }
+            // A plain "shadow" wins over shadow-specializations (actool 27.3)
+            let shadows = group["shadow"].map { [["value": $0]] }
+                ?? group["shadow-specializations"] as? [[String: Any]] ?? []
+            let blurs = group["blur-material"].map { [["value": $0]] }
+                ?? group["blur-material-specializations"] as? [[String: Any]] ?? []
+            func specializations(_ key: String) -> [[String: Any]] {
+                group[key].map { [["value": $0]] } ?? group["\(key)-specializations"] as? [[String: Any]] ?? []
+            }
             var translucency = group["translucency-specializations"] as? [[String: Any]] ?? []
             if translucency.isEmpty, let direct = group["translucency"] as? [String: Any] {
                 translucency = [["value": direct]]
@@ -206,11 +214,13 @@ public enum IconComposerCompiler {
                 layers: layers,
                 scale: (groupPosition["scale"] as? NSNumber)?.doubleValue ?? 1,
                 translation: (groupTranslation.first ?? 0, groupTranslation.count > 1 ? groupTranslation[1] : 0),
-                blurStrength: blur ?? 0,
-                shadowStyle: shadow == nil ? 0 : ((shadow?["kind"] as? String) == "neutral" ? 3 : 2),
-                shadowOpacity: (shadow?["opacity"] as? NSNumber)?.doubleValue ?? 0,
-                shadowKind: shadow?["kind"] as? String,
+                shadows: shadows,
+                blurs: blurs,
                 translucency: translucency,
+                opacities: specializations("opacity"),
+                blends: specializations("blend-mode"),
+                speculars: specializations("specular"),
+                hiddens: specializations("hidden"),
                 name: group["name"] as? String))
         }
         var fills = json["fill-specializations"] as? [[String: Any]] ?? []
@@ -460,10 +470,43 @@ public enum IconComposerCompiler {
     }
 
     /// Resolves the translucency value for one appearance: enabled ? value : 0.
+    /// A group without one, or without an entry for the appearance and a
+    /// default, has 0.3 (actool 27.3 probes).
     static func resolveTranslucency(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
-        guard let dict = specializedValue(specializations, appearance: appearance) as? [String: Any],
-              let value = dict["value"] as? Double else { return 0 }
+        guard let dict = specializedValue(specializations, appearance: appearance) as? [String: Any] else { return 0.3 }
+        guard let value = dict["value"] as? Double else { return 0 }
         return (dict["enabled"] as? Bool ?? true) ? Float(value) : 0
+    }
+
+    /// A group's shadow in one appearance as the icon stack stores it: style
+    /// 3 for "neutral", 2 for "layer-color", 0 for "none", and the opacity,
+    /// kept for "none" too. A group without one, or without an entry for the
+    /// appearance and a default, has a neutral shadow at 0.5 (actool 27.3
+    /// probes).
+    static func resolveShadow(_ specializations: [[String: Any]], appearance: Appearance?)
+        -> (style: UInt32, opacity: Float, kind: String) {
+        guard let shadow = specializedValue(specializations, appearance: appearance) as? [String: Any] else {
+            return (3, 0.5, "neutral")
+        }
+        let kind = shadow["kind"] as? String ?? ""
+        let style: UInt32 = switch kind { case "neutral": 3; case "none": 0; default: 2 }
+        return (style, (shadow["opacity"] as? NSNumber)?.floatValue ?? 0, kind)
+    }
+
+    /// A blend mode's number, as CGBlendMode numbers them (actool 27.3: a
+    /// layer's lighten is 5, a group's multiply 1); normal for an unknown one.
+    static func blendModeWord(_ value: Any?) -> UInt32 {
+        let modes = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+                     "soft-light", "hard-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]
+        guard let name = value as? String else { return 0 }
+        if let index = modes.firstIndex(of: name) { return UInt32(index) }
+        return ["plus-darker": 26, "plus-lighter": 27][name] ?? 0
+    }
+
+    /// A group's blur material in one appearance; none (0) without an entry
+    /// for it and a default, or for a null one (actool 27.3 probes).
+    static func resolveBlur(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
+        (specializedValue(specializations, appearance: appearance) as? NSNumber)?.floatValue ?? 0
     }
     // MARK: - Rendering
 
@@ -650,7 +693,10 @@ public enum IconComposerCompiler {
             resolveFill(layer.fills, appearance: appearance).map { fillNames[$0]! }
         }
         func blendWord(_ layer: Layer, _ appearance: Appearance?) -> UInt32 {
-            specializedValue(layer.blends, appearance: appearance) as? String == "lighten" ? 5 : 0
+            blendModeWord(specializedValue(layer.blends, appearance: appearance))
+        }
+        func hidden(_ group: Group, _ appearance: Appearance?) -> Bool {
+            specializedValue(group.hiddens, appearance: appearance) as? Bool == true
         }
 
         // The single layer image rendition, shared by every group.
@@ -714,7 +760,7 @@ public enum IconComposerCompiler {
                         blendMode: blendWord(layer, appearance),
                         opacity: resolveOpacity(layer.opacities, appearance: appearance),
                         fillName: name,
-                        hasLighting: layer.glass(appearance))
+                        hasLighting: layer.glass(appearance) && !hidden(group, appearance))
                 }
                 groupRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1,
@@ -737,12 +783,17 @@ public enum IconComposerCompiler {
                 part: solid ? RenditionKey.Part.color.rawValue : 247, identifier: backgroundIdentifier,
                 blurStrength: 0, translucency: 0, shadowStyle: 0, shadowOpacity: 0)]
             for groupFacet in groupFacets.reversed() {
+                let group = groupFacet.group
+                let shadow = resolveShadow(group.shadows, appearance: appearance)
                 children.append(IconStackChild(
                     part: 246, identifier: groupFacet.identifier,
-                    blurStrength: Float(groupFacet.group.blurStrength),
-                    translucency: resolveTranslucency(groupFacet.group.translucency, appearance: appearance),
-                    shadowStyle: groupFacet.group.shadowStyle,
-                    shadowOpacity: Float(groupFacet.group.shadowOpacity)))
+                    blurStrength: resolveBlur(group.blurs, appearance: appearance),
+                    translucency: resolveTranslucency(group.translucency, appearance: appearance),
+                    shadowStyle: shadow.style,
+                    shadowOpacity: shadow.opacity,
+                    blendMode: blendModeWord(specializedValue(group.blends, appearance: appearance)),
+                    opacity: hidden(group, appearance) ? 0 : resolveOpacity(group.opacities, appearance: appearance),
+                    specular: specializedValue(group.speculars, appearance: appearance) as? Bool ?? true))
             }
             stackRenditions.append(Rendition(
                 name: input.name, idiom: .universal, scale: .x1,
