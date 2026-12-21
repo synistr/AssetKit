@@ -29,8 +29,8 @@ jobs:
         run: |
           xcodebuild -version
           xcrun actool --version
-          python3 probe/make_probes12.py probes12
-          for icon in probes12/*.icon; do
+          python3 probe/make_probes13.py probes13
+          for icon in probes13/*.icon; do
             name=$(basename "$icon" .icon)
             mkdir -p "out/$name"
             xcrun actool "$icon" --compile "out/$name" --app-icon "$name" --platform iphoneos \
@@ -38,12 +38,6 @@ jobs:
               --output-partial-info-plist "out/$name/partial.plist" --output-format human-readable-text \
               > "out/$name/actool.log" 2>&1 || echo "actool failed for $name"
           done
-          # the same icon a second time, for whether facet identifiers are deterministic
-          mkdir -p out2/svg-image-black
-          xcrun actool probes12/svg-image-black.icon --compile out2/svg-image-black --app-icon svg-image-black \
-            --platform iphoneos --minimum-deployment-target 18.0 --target-device iphone --target-device ipad \
-            --output-partial-info-plist out2/svg-image-black/partial.plist --output-format human-readable-text \
-            > out2/svg-image-black/actool.log 2>&1 || echo "actool failed for the second compile"
           python3 probe/dump.py out | tee results.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -51,4 +45,3 @@ jobs:
           path: |
             results.txt
             out/*/Assets.car
-            out2/*/Assets.car
