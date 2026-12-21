@@ -74,8 +74,6 @@ public enum IconComposerCompiler {
         var scale: Double
         var translation: (Double, Double)
         var fills: [[String: Any]]
-        /// The fill came from a plain "fill" key, not fill-specializations.
-        var plainFill = false
         var blends: [[String: Any]]
         var opacities: [[String: Any]]
         var glass: Bool
@@ -150,7 +148,6 @@ public enum IconComposerCompiler {
                     scale: (position["scale"] as? NSNumber)?.doubleValue ?? 1,
                     translation: (translation.first ?? 0, translation.count > 1 ? translation[1] : 0),
                     fills: fills,
-                    plainFill: layer["fill-specializations"] == nil && layer["fill"] != nil,
                     blends: blends,
                     opacities: opacities,
                     glass: layer["glass"] as? Bool ?? true))
@@ -233,12 +230,12 @@ public enum IconComposerCompiler {
     /// of an icon.json without any fill.
     static let white = IconColor(colorSpaceID: 6, components: [1, 1])
 
-    /// The icon's own dark fill: the dark entry of its fill-specializations,
-    /// unless that is "automatic" (actool 27.3 probes). Without one the dark
-    /// background is the automatic one, and the dark layers take the light
-    /// fill (`automaticDarkFill`).
-    static func ownDarkFill(_ model: IconModel) -> Any? {
-        let value = model.fills.first { $0["appearance"] as? String == "dark" }?["value"]
+    /// The dark fill of its own in an icon's or a layer's fill-specializations:
+    /// the dark entry, unless that is "automatic" (actool 27.3 probes). Without
+    /// one the icon's dark background is the automatic one, and a layer may
+    /// take the light fill in dark (`automaticDarkFill`).
+    static func ownDarkFill(_ fills: [[String: Any]]) -> Any? {
+        let value = fills.first { $0["appearance"] as? String == "dark" }?["value"]
         return value as? String == "automatic" ? nil : value
     }
 
@@ -249,7 +246,7 @@ public enum IconComposerCompiler {
     /// except for a solid one with alpha 0 (Icon Composer's clear background):
     /// actool keeps it clear in every appearance.
     static func backgroundFill(_ model: IconModel, appearance: Appearance?) -> Fill {
-        if appearance == .dark, ownDarkFill(model) == nil {
+        if appearance == .dark, ownDarkFill(model.fills) == nil {
             let light = backgroundFill(model, appearance: nil)
             if case .solid(let color) = light, color.components.last == 0 { return light }
             return presetFill("system-dark")!
@@ -266,21 +263,23 @@ public enum IconComposerCompiler {
     /// is light. A bitmap layer without a fill never does, whatever its pixels
     /// (actool 27.3: white, light gray and pale PNGs, antialiased or not, with
     /// alpha or opaque, keep their own pixels in dark; the same white circle
-    /// as SVG takes the fill). A layer with a plain fill of its own takes it
-    /// when that fill is light (`isLight`), whatever its shape or image kind,
-    /// and opaque (half-transparent red background: Color-7, alpha 1): white
+    /// as SVG takes the fill). A layer with a fill of its own, plain or in
+    /// fill-specializations, takes it when it has no dark fill of its own and
+    /// its fill is light (`isLight`), whatever its shape or image kind, and
+    /// opaque (half-transparent red background: Color-7, alpha 1): white
     /// gives way, orange stays. nil: the layer keeps its own dark fill.
     static func automaticDarkFill(_ model: IconModel, layer: Layer, lightShape: Bool) -> Fill? {
-        guard ownDarkFill(model) == nil else { return nil }
-        // A plain fill that isn't read (an automatic gradient) goes by the shape
-        if layer.plainFill, let own = resolveFill(layer.fills, appearance: nil) {
+        guard ownDarkFill(model.fills) == nil, ownDarkFill(layer.fills) == nil else { return nil }
+        // A fill that isn't read ("automatic", an automatic gradient) goes by the shape
+        let own = resolveFill(layer.fills, appearance: nil)
+        if let own {
             guard isLight(own) else { return nil }
         } else {
-            guard layer.fills.isEmpty || layer.plainFill, layer.vector, lightShape else { return nil }
+            guard layer.vector, lightShape else { return nil }
         }
         let light = backgroundFill(model, appearance: nil)
         guard backgroundFill(model, appearance: .dark) != light, !isDark(light) else { return nil }
-        if layer.plainFill, case .solid(var color) = light {
+        if own != nil, case .solid(var color) = light {
             color.components[color.components.count - 1] = 1
             return .solid(color)
         }
