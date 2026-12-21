@@ -536,6 +536,7 @@ public enum IconComposerCompiler {
         var lightShape = false
         /// An automatic dark fill paints the interior even for fill="none".
         var darkMask: [UInt8]?
+        var tintedPixels: [Pixel]?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -554,7 +555,7 @@ public enum IconComposerCompiler {
         return LoadedImage(width: image.size.x, height: image.size.y, pixels: rgba.map { Pixel(r: $0.r, g: $0.g, b: $0.b, a: $0.a) })
     }
 
-    static func loadSVG(_ data: Data) throws -> LoadedImage {
+    static func loadSVG(_ data: Data, needsTint: Bool = true) throws -> LoadedImage {
         let (w, h) = svgPixelSize(data)
         let svg = SVGPaints.layer(data)
         func rasterize(_ source: Data) throws -> LoadedImage {
@@ -565,6 +566,7 @@ public enum IconComposerCompiler {
         var image = try rasterize(svg.raster)
         image.lightShape = svg.light
         if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
+        if needsTint, let tinted = svg.tinted { image.tintedPixels = try rasterize(tinted).pixels }
         return image
     }
 
@@ -612,6 +614,9 @@ public enum IconComposerCompiler {
         // Decode every referenced layer image once.
         var images: [String: LoadedImage] = [:]
         var svgSources: [String: Data] = [:]
+        let tintSources = Set(model.groups.flatMap(\.layers).compactMap { layer in
+            resolveFill(layer.fills, appearance: .tinted) == nil ? layer.imageName(.tinted) : nil
+        })
         for group in model.groups {
             for layer in group.layers {
                 for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
@@ -619,7 +624,7 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        images[imageName] = try loadSVG(data)
+                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName))
                     } else {
                         images[imageName] = try decodePNG(data)
                     }

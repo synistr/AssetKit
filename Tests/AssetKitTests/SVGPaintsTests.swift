@@ -126,6 +126,26 @@ struct SVGPaintsTests {
         #expect((110...130).contains(p.a))
     }
 
+    @Test("Tinted uses the luminance of the SVG gradient stops before the fade")
+    func tintedGradient() throws {
+        typealias C = IconComposerCompiler
+        let svg = Self.svg(##"""
+        <defs><linearGradient id="g">
+            <stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#00ff00" stop-opacity="0"/>
+        </linearGradient></defs>
+        <rect width="1024" height="1024" fill="url(#g)"/>
+        """##)
+        let group: [String: Any] = ["layers": [["image-name": "shape.svg", "glass": false]],
+                                    "shadow": ["kind": "none", "opacity": 0], "translucency": ["enabled": false]]
+        let model = try C.parseModel(["fill": ["solid": "srgb:0.2,0.4,0.6,1"], "groups": [group]])
+        let image = try C.loadSVG(svg)
+        let bgra = C.render(model: model, images: ["shape.svg": image], appearance: .tinted)
+        for (x, expected) in [(256, 98), (512, 65), (768, 33)] {
+            let i = (512 * 1024 + x) * 4
+            #expect(abs(Int(bgra[i]) - expected) <= 4, "column \(x): \(bgra[i])")
+        }
+    }
+
     @Test("An automatic dark fill paints a white outline's interior only in dark")
     func outline() throws {
         let data = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="white"/></svg>"#.utf8)

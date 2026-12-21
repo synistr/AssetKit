@@ -31,6 +31,7 @@ enum SVGPaints {
         var light: Bool
         var raster: Data
         var darkMask: Data?
+        var tinted: Data?
     }
 
     static func isLight(_ data: Data) -> Bool { layer(data).light }
@@ -61,18 +62,23 @@ enum SVGPaints {
             symbol.qualifiedName = "g"
             changes = true
         }
-        var needsMask = false
+        var needsMask = false, needsTint = false
         func prepare(_ node: Node) {
             let paint = walk.properties(node)
             node.overrides = walk.overrides(node, paint: paint, hasCSS: !css.isEmpty)
             if !node.overrides.isEmpty { changes = true }
             if light && node.replaceFill { needsMask = true }
+            if node.name == "stop", let value = paint["stop-color"], let gray = tintedStop(value) {
+                node.tint = gray
+                needsTint = true
+            }
             node.children.forEach(prepare)
             if node.name.hasSuffix("Gradient"), walk.matchTransparentEnd(node) { changes = true }
         }
         prepare(root)
-        return Layer(light: light, raster: changes ? root.svg(mask: false) : data,
-                     darkMask: needsMask ? root.svg(mask: true) : nil)
+        return Layer(light: light, raster: changes ? root.svg() : data,
+                     darkMask: needsMask ? root.svg(mask: true) : nil,
+                     tinted: needsTint ? root.svg(tinted: true) : nil)
     }
 
     // MARK: - Document
@@ -86,6 +92,7 @@ enum SVGPaints {
         var tail = ""
         var overrides = ""
         var replaceFill = false
+        var tint: String?
 
         init(name: String, attributes: [String: String]) {
             qualifiedName = name
@@ -95,7 +102,7 @@ enum SVGPaints {
 
         /// Preserve mixed text, namespaces and non-paint styles when passing
         /// an adjusted copy to librsvg. XMLParser has already decoded entities.
-        func svg(mask: Bool) -> Data {
+        func svg(mask: Bool = false, tinted: Bool = false) -> Data {
             var xml = ""
             func escape(_ value: String) -> String {
                 value.replacingOccurrences(of: "&", with: "&amp;")
@@ -106,10 +113,10 @@ enum SVGPaints {
             func write(_ node: Node) {
                 xml += "<" + node.qualifiedName
                 var attributes = node.attributes
-                if !node.overrides.isEmpty || (mask && node.replaceFill) {
-                    attributes["style", default: ""] += node.overrides
-                    if mask && node.replaceFill { attributes["style", default: ""] += ";fill:white !important" }
-                }
+                var style = node.overrides
+                if mask && node.replaceFill { style += ";fill:white !important" }
+                if tinted, let gray = node.tint { style += ";stop-color:\(gray) !important" }
+                if !style.isEmpty { attributes["style", default: ""] += style }
                 for (key, value) in attributes { xml += " \(key)=\"\(escape(value))\"" }
                 xml += ">" + escape(node.text)
                 node.children.forEach(write)
@@ -261,6 +268,7 @@ enum SVGPaints {
                 guard let opacity, Double(opacity) == 0 else { continue }
                 let paint = properties(stops[1 - i])["stop-color"] ?? "black"
                 stops[i].overrides += ";stop-color:\(paint) !important"
+                stops[i].tint = stops[1 - i].tint
                 return true
             }
             return false
@@ -372,6 +380,21 @@ enum SVGPaints {
     }
 
     // MARK: - Colors
+
+    /// SVG gradients tint in linear light at their stops. A red stop
+    /// fading to clear gives 65 halfway across the icon, versus 27 when
+    /// graying the final pixels. Neutral stops need no second raster.
+    private static func tintedStop(_ value: String) -> String? {
+        guard !value.contains("/"), !value.lowercased().hasPrefix("rgba"), !value.lowercased().hasPrefix("hsla"),
+              let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
+        let c = color.components.map(Float.init)
+        guard c[0] != c[1] || c[1] != c[2] else { return nil }
+        let weights: (Float, Float, Float) = color.colorSpaceID == 3 ? (0.229, 0.692, 0.079) : (0.2126, 0.7152, 0.0722)
+        let y = weights.0 * GlassRender.toLinear(c[0]) + weights.1 * GlassRender.toLinear(c[1])
+            + weights.2 * GlassRender.toLinear(c[2])
+        let byte = Int((GlassRender.toGamma(y) * 255).rounded())
+        return "rgb(\(byte),\(byte),\(byte))"
+    }
 
     /// The rasterizer accepts color() without a slash alpha and interprets
     /// the hue of hsl() as a byte. A hue of 120 draws (0, 255, 210).

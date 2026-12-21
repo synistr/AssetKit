@@ -92,12 +92,13 @@ enum GlassRender {
     /// Source image (straight sRGB 8-bit) -> premultiplied P3 planes resampled to `size`, placed
     /// on the canvas at `origin`.
     static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int),
-                      mask: [UInt8]? = nil) -> Image {
+                      mask: [UInt8]? = nil, tinted: Bool = false) -> Image {
+        let pixels = tinted ? image.tintedPixels ?? image.pixels : image.pixels
         let sw = image.width, sh = image.height
         let dw = max(1, size.0), dh = max(1, size.1)
         var src = [[Float]](repeating: [Float](repeating: 0, count: sw * sh), count: 4)
         for i in 0..<(sw * sh) {
-            let p = image.pixels[i]
+            let p = pixels[i]
             let a = Float(mask?[i] ?? p.a) / 255
             guard a > 0 else { continue }
             let c = convert((Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255), srgbToP3)
@@ -549,7 +550,8 @@ enum GlassRender {
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
                 let inherited = appearance == .dark
                     ? C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) : nil
-                var placed = place(image, size: (pw, ph), origin: (ox, oy), mask: inherited == nil ? nil : image.darkMask)
+                var placed = place(image, size: (pw, ph), origin: (ox, oy),
+                                   mask: inherited == nil ? nil : image.darkMask, tinted: tinted)
                 let fill = inherited ?? C.resolveFill(layer.fills, appearance: appearance)
                 if inherited != nil {
                     let peak = placed.a.max() ?? 0
