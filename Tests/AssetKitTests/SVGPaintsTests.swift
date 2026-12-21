@@ -126,6 +126,39 @@ struct SVGPaintsTests {
         #expect((110...130).contains(p.a))
     }
 
+    @Test("A partially transparent gradient interpolates premultiplied stops in both directions", arguments: [
+        ("1", "0.5", [140, 153, 166]), ("0.5", "1", [76, 89, 102]), ("0.1", "1", [35, 58, 82]),
+    ])
+    func partialStops(start: String, end: String, expected: [Int]) throws {
+        typealias C = IconComposerCompiler
+        let svg = Self.svg(##"""
+        <defs><linearGradient id="g">
+            <stop offset="0" stop-color="white" stop-opacity="\##(start)"/>
+            <stop offset="100%" stop-color="black" style="stop-opacity:\##(end)"/>
+        </linearGradient></defs>
+        <rect width="1024" height="1024" fill="url(#g)"/>
+        """##)
+        let pixel = try FlatIconTests.render(fill: ["solid": "srgb:0.2,0.4,0.6,1"], layer: [:], image: C.loadSVG(svg))
+        #expect(FlatIconTests.near(pixel(512, 512), expected), "\(pixel(512, 512))")
+    }
+
+    @Test("The two sides of a translucent middle stop interpolate independently")
+    func threeStops() throws {
+        let svg = Self.svg(##"""
+        <defs><linearGradient id="g">
+            <stop offset="0" stop-color="#ff0000" stop-opacity="0.5"/>
+            <stop offset="50%" stop-color="#00ff00" stop-opacity="0.1"/>
+            <stop offset="1" stop-color="#0000ff"/>
+        </linearGradient></defs>
+        <rect width="1024" height="1024" fill="url(#g)"/>
+        """##)
+        let pixel = try FlatIconTests.render(fill: ["solid": "srgb:0.2,0.4,0.6,1"], layer: [:],
+                                             image: IconComposerCompiler.loadSVG(svg))
+        for (x, expected) in [(256, [99, 93, 108]), (512, [45, 116, 139]), (768, [25, 84, 197])] {
+            #expect(FlatIconTests.near(pixel(x, 32), expected), "\(pixel(x, 32))")
+        }
+    }
+
     @Test("Tinted uses the luminance of the SVG gradient stops before the fade")
     func tintedGradient() throws {
         typealias C = IconComposerCompiler
@@ -142,7 +175,7 @@ struct SVGPaintsTests {
         let bgra = C.render(model: model, images: ["shape.svg": image], appearance: .tinted)
         for (x, expected) in [(256, 98), (512, 65), (768, 33)] {
             let i = (512 * 1024 + x) * 4
-            #expect(abs(Int(bgra[i]) - expected) <= 4, "column \(x): \(bgra[i])")
+            #expect(abs(Int(bgra[i]) - expected) <= 1, "column \(x): \(bgra[i])")
         }
     }
 
