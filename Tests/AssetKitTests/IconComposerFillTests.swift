@@ -94,15 +94,25 @@ struct IconComposerFillTests {
         ("display-p3:1.00000,1.00000,1.00000,0.10000", true),
         // Other color spaces count by what they are in Display P3
         ("srgb:0.20000,0.20000,0.20000,1.00000", false),
+        ("srgb:0.20001,0.20001,0.20001,1.00000", true),
         ("srgb:0.20200,0.20200,0.20200,1.00000", true),
         ("srgb:0.40500,0.00000,0.00000,1.00000", false),
         ("srgb:0.40600,0.00000,0.00000,1.00000", true),
         ("srgb:0.00000,0.33000,0.00000,1.00000", false),
         ("srgb:0.00000,0.34000,0.00000,1.00000", true),
         ("srgb:0.00000,0.00000,0.41600,1.00000", false),
+        ("srgb:0.00000,0.00000,0.41811,1.00000", false),
+        ("srgb:0.00000,0.00000,0.41812,1.00000", true),
+        ("srgb:0.00000,0.00000,0.41816,1.00000", true),
         ("srgb:0.00000,0.00000,0.42000,1.00000", true),
         ("gray:0.20000,1.00000", false),
         ("gray:0.20200,1.00000", true),
+        // The color as written decides, not the three decimals stored (0.2)
+        ("display-p3:0.19950,0.19950,0.19950,1.00000", false),
+        ("display-p3:0.19960,0.19960,0.19960,1.00000", false),
+        ("display-p3:0.19990,0.19990,0.19990,1.00000", false),
+        ("display-p3:0.19996,0.19996,0.19996,1.00000", false),
+        ("display-p3:0.20004,0.20004,0.20004,1.00000", true),
     ])
     func darkBackground(color: String, taken: Bool) throws {
         let m = try Self.model(fill: ["solid": color])
@@ -275,6 +285,34 @@ struct IconComposerFillTests {
         ("srgb:1.00000,0.74000,0.74000,1.00000", true),
         ("srgb:0.72000,0.72000,1.00000,1.00000", false),
         ("srgb:0.74000,0.74000,1.00000,1.00000", true),
+        // The color as written decides, not the three decimals stored (0.85)
+        ("display-p3:0.84950,0.84950,0.84950,1.00000", false),
+        ("display-p3:0.84990,0.84990,0.84990,1.00000", false),
+        ("display-p3:0.84996,0.84996,0.84996,1.00000", false),
+        ("display-p3:0.85004,0.85004,0.85004,1.00000", true),
+        ("srgb:0.84950,0.84950,0.84950,1.00000", false),
+        ("srgb:0.84990,0.84990,0.84990,1.00000", false),
+        ("srgb:0.84996,0.84996,0.84996,1.00000", false),
+        ("srgb:0.84998,0.84998,0.84998,1.00000", false),
+        ("srgb:0.84999,0.84999,0.84999,1.00000", false),
+        ("srgb:0.85004,0.85004,0.85004,1.00000", true),
+        ("extended-srgb:0.84998,0.84998,0.84998,1.00000", false),
+        ("extended-srgb:0.84999,0.84999,0.84999,1.00000", false),
+        ("gray:0.84998,1.00000", false),
+        ("gray:0.84999,1.00000", false),
+        ("extended-gray:0.84998,1.00000", false),
+        ("extended-gray:0.84999,1.00000", false),
+        ("srgb:1.00000,0.73443,0.73443,1.00000", false),
+        ("srgb:1.00000,0.73447,0.73447,1.00000", false),
+        ("srgb:1.00000,0.73456,0.73456,1.00000", false),
+        ("srgb:0.72075,0.72075,1.00000,1.00000", false),
+        ("srgb:0.72079,0.72079,1.00000,1.00000", false),
+        ("srgb:0.72081,0.72081,1.00000,1.00000", false),
+        ("srgb:0.72082,0.72082,1.00000,1.00000", true),
+        ("srgb:0.67856,1.00000,0.67856,1.00000", false),
+        ("srgb:0.67860,1.00000,0.67860,1.00000", false),
+        ("srgb:0.67861,1.00000,0.67861,1.00000", false),
+        ("srgb:0.67862,1.00000,0.67862,1.00000", true),
     ])
     func lightLayerColor(fill: String, taken: Bool) throws {
         let m = try Self.model(fill: Self.blueFill, layerFill: ["solid": fill])
@@ -321,6 +359,28 @@ struct IconComposerFillTests {
         // Black: none, the layer stays white
         let black = try Self.model(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layerFill: Self.whiteFill)
         #expect(C.automaticDarkFill(black, layer: black.groups[0].layers[0], lightShape: true) == nil)
+    }
+
+    /// left-fill-and-specs and left-layer-fill-and-specs as actool 27.3
+    /// compiles them: with both a plain fill and fill-specializations, the
+    /// icon and a layer take the plain fill alone. The icon's blue is its
+    /// light background and its dark one is system-dark, not the dark entry's
+    /// green; the layer is orange in light and dark, not white.
+    @Test("A plain fill wins over fill-specializations")
+    func plainFillWins() throws {
+        let p3 = { (r: Double, g: Double, b: Double) in ["solid": String(format: "display-p3:%.5f,%.5f,%.5f,1.00000", r, g, b)] }
+        let m = try C.parseModel([
+            "fill": p3(0, 0, 1),
+            "fill-specializations": [["value": p3(1, 0, 0)], ["appearance": "dark", "value": p3(0, 1, 0)]],
+            "groups": [["layers": [["image-name": "circle.svg", "name": "circle", "fill": p3(1, 0.5, 0),
+                                    "fill-specializations": [["value": p3(1, 1, 1)]]]]]],
+        ])
+        #expect(C.backgroundFill(m, appearance: nil) == .solid(Self.blue))
+        #expect(C.backgroundFill(m, appearance: .dark) == C.presetFill("system-dark"))
+        let orange = C.Fill.solid(C.IconColor(colorSpaceID: 3, components: [1, 0.5, 0, 1]))
+        #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: nil) == orange)
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == nil)
+        #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: .dark) == orange)
     }
 
     // MARK: - A layer's own fill-specializations (actool 27.3, Xcode 27C47)
@@ -477,8 +537,6 @@ struct IconComposerFillTests {
         #expect(C.automaticDarkFill(onHalfRed, layer: onHalfRed.groups[0].layers[0], lightShape: true) == .solid(Self.red))
     }
 
-    // MARK: - Color spaces (actool 27.3, Xcode 27C47)
-
     // MARK: - "appearance": "light" entries (actool 27.3, Xcode 27C47)
 
     /// "W", "O", "R", "G", "B" for opaque Display P3 white, orange, red, green and blue.
@@ -584,6 +642,17 @@ struct IconComposerFillTests {
         layer["name"] = "circle"
         let m = try C.parseModel(["fill": Self.blueFill, "groups": [["layers": [layer]]]])
         #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
+    // MARK: - Color spaces (actool 27.3, Xcode 27C47)
+
+    @Test("A color is stored with three decimals, and keeps its written digits for lightness")
+    func writtenDigits() throws {
+        let color = try #require(C.parseColor("display-p3:0.84996,0.84996,0.84996,1.00000"))
+        #expect(color.components == [0.85, 0.85, 0.85, 1])
+        #expect(color.written == [0.84996, 0.84996, 0.84996, 1])
+        #expect(color == C.IconColor(colorSpaceID: 3, components: [0.85, 0.85, 0.85, 1]))
+        #expect(C.parseColor("display-p3:0.85000,0.85000,0.85000,1.00000")?.written == nil)
     }
 
     @Test("Colors of the five spaces actool reads keep their space", arguments: [
@@ -859,6 +928,106 @@ struct IconComposerFillTests {
         #expect(orange.colorSpaceID == 1)
     }
 
+    // MARK: - A group's values per appearance (actool 27.3)
+
+    @Test("The flat icon composites groups in their own appearance", arguments: [
+        (#"{"opacity":0.5}"#, Appearance.tinted, 53),
+        (#"{"blend-mode":"multiply"}"#, .tinted, 0),
+        (#"{"blend-mode":"multiply","opacity":0.5}"#, .tinted, 0),
+        (#"{"blend-mode":"screen"}"#, .tinted, 105),
+        (#"{"blend-mode":"lighten"}"#, .tinted, 105),
+        (#"{"hidden-specializations":[{"appearance":"dark","value":true}]}"#, .dark, 34),
+        (#"{"hidden-specializations":[{"appearance":"dark","value":true}]}"#, .tinted, 105),
+    ])
+    func flatGroup(keys: String, appearance: Appearance, center: Int) throws {
+        var group = try #require(try JSONSerialization.jsonObject(with: Data(keys.utf8)) as? [String: Any])
+        group["layers"] = [["image-name": "shape.svg", "glass": false, "fill": ["solid": "srgb:0.8,0.3,0.2,1"]]]
+        group["shadow"] = ["kind": "none", "opacity": 0]
+        group["translucency"] = ["enabled": false, "value": 0]
+        let model = try C.parseModel(["groups": [group], "fill": ["solid": "srgb:0.2,0.6,0.4,1"]])
+        let image = C.LoadedImage(width: 1024, height: 1024,
+                                  pixels: Array(repeating: C.Pixel(r: 255, g: 255, b: 255, a: 255), count: 1024 * 1024))
+        let bgra = C.render(model: model, images: ["shape.svg": image], appearance: appearance)
+        let i = (512 * 1024 + 512) * 4
+        #expect(bgra[i..<(i + 3)].allSatisfy { abs(Int($0) - center) <= 1 }, "\(bgra[i..<(i + 3)])")
+    }
+
+    @Test("A group hidden outright is absent from every stack")
+    func hiddenGroup() throws {
+        let model = try C.parseModel(["groups": [["hidden": true, "layers": [["image-name": "unused.svg"]]]]])
+        #expect(model.groups.isEmpty)
+    }
+
+    static let groupRows: [(String, [String])] = [
+        (#"{"translucency": {"enabled": true, "value": 0.5}}"#, ["0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.5}}"#, ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "none", "opacity": 0.7}}"#, ["0.3 0 0.7 0 0 1 1 1", "0.3 0 0.7 0 0 1 1 1", "0.3 0 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.7}}"#, ["0.3 3 0.7 0 0 1 1 1", "0.3 3 0.7 0 0 1 1 1", "0.3 3 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "layer-color", "opacity": 0.7}}"#, ["0.3 2 0.7 0 0 1 1 1", "0.3 2 0.7 0 0 1 1 1", "0.3 2 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.5}, "shadow-specializations": [{"appearance": "dark", "value": {"kind": "layer-color", "opacity": 0.8}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow-specializations": [{"value": {"kind": "layer-color", "opacity": 0.3}}, {"appearance": "dark", "value": {"kind": "none", "opacity": 0.8}}]}"#,
+         ["0.3 2 0.3 0 0 1 1 1", "0.3 0 0.8 0 0 1 1 1", "0.3 2 0.3 0 0 1 1 1"]),
+        (#"{"translucency": {"enabled": false, "value": 0.6}}"#, ["0 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"appearance": "dark", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"appearance": "tinted", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"value": {"enabled": false, "value": 0.2}}, {"appearance": "dark", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1"]),
+        (#"{"blur-material-specializations": [{"value": 0.5}, {"appearance": "dark", "value": 0.8}]}"#,
+         ["0.3 3 0.5 0.5 0 1 1 1", "0.3 3 0.5 0.8 0 1 1 1", "0.3 3 0.5 0.5 0 1 1 1"]),
+        (#"{"blur-material-specializations": [{"appearance": "dark", "value": 0.8}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0.8 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"blur-material": null}"#, ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        // Opacity, blend mode (CGBlendMode), specular and hidden: the stack's entry for the group
+        (#"{"opacity": 0.5}"#, ["0.3 3 0.5 0 0 0.5 1 1", "0.3 3 0.5 0 0 0.5 1 1", "0.3 3 0.5 0 0 0.5 1 1"]),
+        (#"{"blend-mode": "multiply"}"#, ["0.3 3 0.5 0 1 1 1 1", "0.3 3 0.5 0 1 1 1 1", "0.3 3 0.5 0 1 1 1 1"]),
+        (#"{"specular": false}"#, ["0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 0 1"]),
+        (#"{"specular-specializations": [{"appearance": "dark", "value": false}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 1 1"]),
+        // Hidden in dark: opacity 0 there, and its layers without lighting
+        (#"{"hidden-specializations": [{"appearance": "dark", "value": true}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 0 1 0", "0.3 3 0.5 0 0 1 1 1"]),
+    ]
+
+    /// The g-* probes: a white circle on blue in a group with these keys,
+    /// compiled by actool 27.3, and its icon stacks' values for the group in
+    /// light, dark and tinted: translucency, shadow style and opacity, blur,
+    /// blend mode, opacity, specular; then the lighting of its layer. A
+    /// missing shadow is neutral at 0.5, a missing translucency 0.3; a plain
+    /// "shadow" wins over shadow-specializations; an appearance without an
+    /// entry or a default takes the missing value.
+    @Test("A group's values per appearance as actool 27.3", arguments: groupRows)
+    func groupValues(keys: String, expected: [String]) throws {
+        var group = try #require(try JSONSerialization.jsonObject(with: Data(keys.utf8)) as? [String: Any])
+        group["layers"] = [["image-name": "circle.svg", "name": "circle"]]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Group-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/circle.svg"))
+        let icon: [String: Any] = ["fill": Self.blueFill, "groups": [group], "supported-platforms": ["squares": "shared"]]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        func text(_ v: Float) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+        var values: [String: String] = [:]
+        var lighting: [String: Bool] = [:]
+        for rendition in result.renditions {
+            let appearance = rendition.appearance?.value ?? ""
+            switch rendition.body {
+            case .iconImageStack(let body):
+                let g = try #require(body.children.last)
+                values[appearance] = "\(text(g.translucency)) \(g.shadowStyle) \(text(g.shadowOpacity)) \(text(g.blurStrength)) "
+                    + "\(g.blendMode) \(text(g.opacity)) \(g.specular ? 1 : 0)"
+            case .iconGroup(let body): lighting[appearance] = try #require(body.layers.first).hasLighting
+            default: break
+            }
+        }
+        for (appearance, lit) in lighting { values[appearance]? += lit ? " 1" : " 0" }
+        #expect([values["light"], values["dark"], values["tinted"]] == expected)
+    }
+
     // MARK: - A layer's image per appearance (actool 27.3)
 
     /// The le-image-* and dark-image-* probes: a layer with a white and an
@@ -929,5 +1098,52 @@ struct IconComposerFillTests {
             lighting[try #require(rendition.appearance).value] = try #require(body.layers.first).hasLighting
         }
         #expect(lighting == expected)
+    }
+
+    // MARK: - System presets as a layer's fill (actool 27.3)
+
+    /// The preset-layer-* probes, a white SVG circle on blue whose layer is
+    /// filled with system-light or system-dark, as actool 27.3 compiles them:
+    /// the layer refers to the preset's own facet ("<icon>_Assets/system-dark"),
+    /// as a background with that preset does, and no Gradient-N is written.
+    @Test("A layer filled with a system preset refers to the preset's facet", arguments: [
+        (#"{"fill": "system-dark"}"#, false, ["light": "system-dark", "dark": "system-dark", "tinted": "system-dark"]),
+        (#"{"fill": "system-light"}"#, true, ["light": "system-light", "dark": "system-light", "tinted": "system-light"]),
+        (#"{"fill-specializations": [{"value": {"solid": "display-p3:1.00000,1.00000,1.00000,1.00000"}}, {"appearance": "dark", "value": "system-dark"}]}"#,
+         false, ["light": "Color-5", "dark": "system-dark", "tinted": "Color-5"]),
+        (#"{"fill-specializations": [{"value": "system-light"}, {"appearance": "dark", "value": "system-dark"}]}"#,
+         false, ["light": "system-light", "dark": "system-dark", "tinted": "system-light"]),
+    ])
+    func presetLayerFill(layer: String, automaticBackground: Bool, expected: [String: String]) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PresetLayer-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/shape.svg"))
+        var shape = try #require(JSONSerialization.jsonObject(with: Data(layer.utf8)) as? [String: Any])
+        shape["image-name"] = "shape.svg"
+        shape["name"] = "shape"
+        let icon: [String: Any] = [
+            "fill": automaticBackground ? "automatic" as Any : ["solid": "display-p3:0.00000,0.00000,1.00000,1.00000"],
+            "groups": [["layers": [shape], "shadow": ["kind": "neutral", "opacity": 0.5],
+                        "translucency": ["enabled": true, "value": 0.5]]],
+            "supported-platforms": ["squares": "shared"],
+        ]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        var fills: [String: String] = [:]
+        var gradients: [String] = []
+        for rendition in result.renditions {
+            switch rendition.body {
+            case .iconGroup(let body):
+                let appearance = try #require(rendition.appearance)
+                let name = try #require(body.layers.first?.fillName)
+                fills[appearance.value] = String(name.dropFirst("AppIcon_Assets/".count))
+            case .namedGradient: gradients.append(rendition.name)
+            default: break
+            }
+        }
+        #expect(fills == expected)
+        #expect(!gradients.contains { $0.contains("/Gradient-") })
     }
 }

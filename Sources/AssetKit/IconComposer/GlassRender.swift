@@ -36,8 +36,19 @@ enum GlassRender {
         return c < 0 ? -v : v
     }
 
-    static let srgbToP3: [Float] = [0.82259286, 0.17753395, 0, 0.03319952, 0.96678355, 0, 0.01708535, 0.07239572, 0.91030145]
-    static let p3ToSRGB: [Float] = [1.22474527, -0.22490439, 0, -0.04205797, 1.04208095, 0, -0.01964227, -0.07865486, 1.09853720]
+    // Core Graphics sRGB → Display P3 primaries measured on the linear segment of
+    // the transfer curve, with neutral preserved, and the inverse. The small cross
+    // terms matter at actool's dark and light cutoffs.
+    static let srgbToP3: [Float] = [
+        0.82242610, 0.17755701, 0.00001689,
+        0.03321983, 0.96679823, -0.00001806,
+        0.01707418, 0.07237479, 0.91055103,
+    ]
+    static let p3ToSRGB: [Float] = [
+        1.22500260, -0.22497541, -0.00002719,
+        -0.04209227, 1.04207082, 0.00002145,
+        -0.01962492, -0.07860997, 1.09823489,
+    ]
 
     static func convert(_ rgb: (Float, Float, Float), _ m: [Float]) -> (Float, Float, Float) {
         let l = (toLinear(rgb.0), toLinear(rgb.1), toLinear(rgb.2))
@@ -158,13 +169,15 @@ enum GlassRender {
 
     /// Source image (straight sRGB 8-bit) -> premultiplied planes resampled to `size`, placed
     /// on the canvas at `origin`.
-    static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int)) -> Image {
+    static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int),
+                      mask: [UInt8]? = nil, tinted: Bool = false) -> Image {
+        let pixels = tinted ? image.tintedPixels ?? image.pixels : image.pixels
         let sw = image.width, sh = image.height
         let dw = max(1, size.0), dh = max(1, size.1)
         var src = [[Float]](repeating: [Float](repeating: 0, count: sw * sh), count: 4)
         for i in 0..<(sw * sh) {
-            let p = image.pixels[i]
-            let a = Float(p.a) / 255
+            let p = pixels[i]
+            let a = Float(mask?[i] ?? p.a) / 255
             guard a > 0 else { continue }
             let c = (Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255)
             src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
@@ -208,6 +221,28 @@ enum GlassRender {
     }
 
     // MARK: compositing
+
+    /// Blend the group as a whole against the opaque backdrop. The channels stay
+    /// premultiplied until the final source-over, including along antialiased edges.
+    static func blendGroup(_ src: inout Image, over dst: Image, mode: UInt32, opacity: Float) {
+        guard opacity != 1 || mode != 0 else { return }
+        func channel(_ s: Float, _ d: Float, _ a: Float) -> Float {
+            switch mode {
+            case 1: return s * d                 // multiply
+            case 2: return s + d * (a - s)       // screen
+            case 4: return min(s, d * a)         // darken
+            case 5: return max(s, d * a)         // lighten
+            default: return s
+            }
+        }
+        for i in 0..<count where src.a[i] != 0 {
+            let a = src.a[i]
+            src.r[i] = channel(src.r[i], dst.r[i], a) * opacity
+            src.g[i] = channel(src.g[i], dst.g[i], a) * opacity
+            src.b[i] = channel(src.b[i], dst.b[i], a) * opacity
+            src.a[i] *= opacity
+        }
+    }
 
     static func over(_ dst: inout Image, _ src: Image, mask: [Float]? = nil) {
         for i in 0..<count {
@@ -345,19 +380,6 @@ enum GlassRender {
             for x in 0..<n { g[y * n + x] = row[x].squareRoot() }
         }
         return g
-    }
-
-    /// Opaque pixels are light when Rec.709 luma exceeds 0.8. Alt2 Path.svg
-    /// is #e3d9fa; saturated brand colors stay below this.
-    static func lightShape(_ image: IconComposerCompiler.LoadedImage) -> Bool {
-        var sum: Float = 0
-        var n = 0
-        for p in image.pixels where p.a > 16 {
-            let r = Float(p.r) / 255, g = Float(p.g) / 255, b = Float(p.b) / 255
-            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
-            n += 1
-        }
-        return n > 0 && sum / Float(n) > 0.8
     }
 
     /// Signed distance (px, positive inside) of alpha >= 0.5, and the outward unit normal.
@@ -600,6 +622,8 @@ enum GlassRender {
         let glassAlphas: (Float, Float, Float) = systemLight ? (0.03, 0.04, 0.2) : (0.03, 0.08, 0.3)
         var covered = [Float](repeating: 1, count: count)
         for group in model.groups.reversed() {
+            let groupOpacity = group.opacity(appearance)
+            guard groupOpacity > 0 else { continue }
             var content = Image()
             var glassImage = Image()
             var minY = Int.max, maxY = Int.min
@@ -609,11 +633,12 @@ enum GlassRender {
                 guard let image = images[imageName] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
-                var placed = place(image, size: (pw, ph), origin: (ox, oy))
-                var fill = C.resolveFill(layer.fills, appearance: appearance)
-                if appearance == .dark,
-                   let inherited = C.automaticDarkFill(model, layer: layer, lightShape: lightShape(image)) {
-                    fill = inherited
+                let inherited = appearance == .dark
+                    ? C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) : nil
+                var placed = place(image, size: (pw, ph), origin: (ox, oy),
+                                   mask: inherited == nil ? nil : image.darkMask, tinted: tinted)
+                let fill = inherited ?? C.resolveFill(layer.fills, appearance: appearance)
+                if inherited != nil {
                     let peak = placed.a.max() ?? 0
                     if peak > 0.05 {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
@@ -658,8 +683,9 @@ enum GlassRender {
             let bounds = (Float(minY), Float(maxY - minY))
             // No shadow in the icon still draws neutral black plus-darker at 0.05.
             // Explicit layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1.
-            let colored = group.shadowStyle != 0 && !tinted && group.shadowKind == "layer-color"
-            let opacity = group.shadowStyle != 0 ? Float(group.shadowOpacity) : 0.5
+            let shadowSpec = C.resolveShadow(group.shadows, appearance: appearance)
+            let colored = !tinted && shadowSpec.kind == "layer-color"
+            let opacity = shadowSpec.style == 0 ? 0 : shadowSpec.opacity * groupOpacity
             var shadow = Image()
             for y in 16..<n {
                 for x in 16..<n {
@@ -677,20 +703,23 @@ enum GlassRender {
             let alpha: Float = colored ? opacity * 0.5 : opacity * 0.1
             plusDarker(&canvas, shadow, alpha: alpha)
             let shape = sdf(content.a)
-            if group.blurStrength > 0 {
+            if C.resolveBlur(group.blurs, appearance: appearance) > 0 {
                 let r = boxBlur(canvas.r, sigma: 64), g = boxBlur(canvas.g, sigma: 64), b = boxBlur(canvas.b, sigma: 64)
                 for i in 0..<count where shape.d[i] >= 0 { canvas.r[i] = r[i]; canvas.g[i] = g[i]; canvas.b[i] = b[i] }
             }
+            blendGroup(&content, over: canvas, mode: group.blendMode(appearance), opacity: groupOpacity)
             let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
             let mask = glass && tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil
             over(&canvas, content, mask: mask)
             if glass {
                 let field = sdf(glassImage.a)
-                plusLighterWhite(&canvas, glow(field.d), alpha: glassAlphas.0)
-                plusLighterWhite(&canvas, highlight(field.d, field.nx, field.ny, threshold: -1.01, bias: -1, light: (1, 0)),
-                                 alpha: glassAlphas.1)
-                plusLighterWhite(&canvas, highlight(field.d, field.nx, field.ny, threshold: -0.309017, bias: 0,
-                                                    light: (-0.707107, -0.707107)), alpha: glassAlphas.2)
+                plusLighterWhite(&canvas, glow(field.d), alpha: glassAlphas.0 * groupOpacity)
+                if group.specular(appearance) {
+                    plusLighterWhite(&canvas, highlight(field.d, field.nx, field.ny, threshold: -1.01, bias: -1, light: (1, 0)),
+                                     alpha: glassAlphas.1 * groupOpacity)
+                    plusLighterWhite(&canvas, highlight(field.d, field.nx, field.ny, threshold: -0.309017, bias: 0,
+                                                        light: (-0.707107, -0.707107)), alpha: glassAlphas.2 * groupOpacity)
+                }
             }
             for i in 0..<count { covered[i] *= 1 - min(1, content.a[i]) }
         }

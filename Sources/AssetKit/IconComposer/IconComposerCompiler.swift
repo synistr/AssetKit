@@ -44,6 +44,16 @@ public enum IconComposerCompiler {
         /// 1 sRGB, 2 gray gamma 22, 3 Display P3, 4 extended sRGB, 6 extended gray.
         var colorSpaceID: UInt8
         var components: [Double]
+        /// The components as icon.json writes them, when rounding them to
+        /// three decimals changed them: actool stores the rounded ones but
+        /// decides on these (`lightness`). Not part of the color's identity.
+        var written: [Double]? = nil
+
+        static func == (a: Self, b: Self) -> Bool { a.colorSpaceID == b.colorSpaceID && a.components == b.components }
+        func hash(into h: inout Hasher) {
+            h.combine(colorSpaceID)
+            h.combine(components)
+        }
     }
 
     /// A linear gradient's axis in unit coordinates (icon.json "orientation"); top to bottom when unset.
@@ -103,13 +113,33 @@ public enum IconComposerCompiler {
         var layers: [Layer]
         var scale: Double
         var translation: (Double, Double)
-        var blurStrength: Double
-        var shadowStyle: UInt32
-        var shadowOpacity: Double
-        var shadowKind: String?
+        /// Specializations, the plain key's value first when there is one
+        /// (`resolveShadow`, `resolveBlur`, `resolveTranslucency`).
+        var shadows: [[String: Any]]
+        var blurs: [[String: Any]]
         var translucency: [[String: Any]]
+        var opacities: [[String: Any]] = []
+        var blends: [[String: Any]] = []
+        var speculars: [[String: Any]] = []
+        var hiddens: [[String: Any]] = []
         /// The group's "name" in icon.json (Element X's "Background"): its facet is "<icon>/<name>"
         var name: String? = nil
+
+        func hidden(_ appearance: Appearance?) -> Bool {
+            specializedValue(hiddens, appearance: appearance) as? Bool == true
+        }
+
+        func opacity(_ appearance: Appearance?) -> Float {
+            hidden(appearance) ? 0 : resolveOpacity(opacities, appearance: appearance)
+        }
+
+        func blendMode(_ appearance: Appearance?) -> UInt32 {
+            blendModeWord(specializedValue(blends, appearance: appearance))
+        }
+
+        func specular(_ appearance: Appearance?) -> Bool {
+            specializedValue(speculars, appearance: appearance) as? Bool ?? true
+        }
     }
 
     struct IconModel {
@@ -151,6 +181,7 @@ public enum IconComposerCompiler {
     static func parseModel(_ json: [String: Any]) throws -> IconModel {
         var groups: [Group] = []
         for group in json["groups"] as? [[String: Any]] ?? [] {
+            guard group["hidden"] as? Bool != true else { continue }
             let groupPosition = group["position"] as? [String: Any] ?? [:]
             let groupTranslation = jsonDoubles(groupPosition["translation-in-points"])
             var layers: [Layer] = []
@@ -162,10 +193,8 @@ public enum IconComposerCompiler {
                 if opacities.isEmpty, let opacity = layer["opacity"] {
                     opacities = [["value": opacity]]
                 }
-                var fills = layer["fill-specializations"] as? [[String: Any]] ?? []
-                if fills.isEmpty, let fill = layer["fill"] {
-                    fills = [["value": fill]]
-                }
+                // A plain fill wins over fill-specializations, here as for the icon
+                let fills = layer["fill"].map { [["value": $0]] } ?? layer["fill-specializations"] as? [[String: Any]] ?? []
                 var blends = layer["blend-mode-specializations"] as? [[String: Any]] ?? []
                 if let mode = layer["blend-mode"] as? String, !blends.contains(where: { $0["appearance"] == nil }) {
                     blends.insert(["value": mode], at: 0)
@@ -184,10 +213,14 @@ public enum IconComposerCompiler {
                     glasses: layer["glass"].map { [["value": $0]] }
                         ?? layer["glass-specializations"] as? [[String: Any]] ?? []))
             }
-            let shadow = group["shadow"] as? [String: Any]
-            let blur = (group["blur-material"] as? NSNumber)?.doubleValue
-                ?? (group["blur-material-specializations"] as? [[String: Any]] ?? [])
-                    .first { $0["appearance"] == nil }.flatMap { ($0["value"] as? NSNumber)?.doubleValue }
+            // A plain "shadow" wins over shadow-specializations (actool 27.3)
+            let shadows = group["shadow"].map { [["value": $0]] }
+                ?? group["shadow-specializations"] as? [[String: Any]] ?? []
+            let blurs = group["blur-material"].map { [["value": $0]] }
+                ?? group["blur-material-specializations"] as? [[String: Any]] ?? []
+            func specializations(_ key: String) -> [[String: Any]] {
+                group[key].map { [["value": $0]] } ?? group["\(key)-specializations"] as? [[String: Any]] ?? []
+            }
             var translucency = group["translucency-specializations"] as? [[String: Any]] ?? []
             if translucency.isEmpty, let direct = group["translucency"] as? [String: Any] {
                 translucency = [["value": direct]]
@@ -196,18 +229,19 @@ public enum IconComposerCompiler {
                 layers: layers,
                 scale: (groupPosition["scale"] as? NSNumber)?.doubleValue ?? 1,
                 translation: (groupTranslation.first ?? 0, groupTranslation.count > 1 ? groupTranslation[1] : 0),
-                blurStrength: blur ?? 0,
-                shadowStyle: shadow == nil ? 0 : ((shadow?["kind"] as? String) == "neutral" ? 3 : 2),
-                shadowOpacity: (shadow?["opacity"] as? NSNumber)?.doubleValue ?? 0,
-                shadowKind: shadow?["kind"] as? String,
+                shadows: shadows,
+                blurs: blurs,
                 translucency: translucency,
+                opacities: specializations("opacity"),
+                blends: specializations("blend-mode"),
+                speculars: specializations("specular"),
+                hiddens: specializations("hidden"),
                 name: group["name"] as? String))
         }
-        var fills = json["fill-specializations"] as? [[String: Any]] ?? []
-        if fills.isEmpty, let fill = json["fill"] {
-            // A bare fill is the light background (`backgroundFill` has the dark one)
-            fills = [["value": fill]]
-        }
+        // A plain fill is the light background (`backgroundFill` has the dark
+        // one), and wins over fill-specializations: actool 27.3 reads only the
+        // fill of an icon with both, dark entry included.
+        let fills = json["fill"].map { [["value": $0]] } ?? json["fill-specializations"] as? [[String: Any]] ?? []
         return IconModel(fills: fills, groups: groups)
     }
 
@@ -222,24 +256,19 @@ public enum IconComposerCompiler {
     static func parseColor(_ string: String) -> IconColor? {
         let parts = string.split(separator: ":", maxSplits: 1)
         guard parts.count == 2 else { return nil }
-        let values = parts[1].split(separator: ",")
-            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            .map { ($0 * 1000).rounded() / 1000 }
+        let written = parts[1].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        let values = written.map { ($0 * 1000).rounded() / 1000 }
         // "gray:white,alpha" has two components (Signal's tinted fills: actool 27.2 keeps them as gray colors)
+        let space: UInt8
         switch (parts[0], values.count) {
-        case ("srgb", 4):
-            return IconColor(colorSpaceID: 1, components: values)
-        case ("display-p3", 4):
-            return IconColor(colorSpaceID: 3, components: values)
-        case ("gray", 2):
-            return IconColor(colorSpaceID: 2, components: values)
-        case ("extended-srgb", 4):
-            return IconColor(colorSpaceID: 4, components: values)
-        case ("extended-gray", 2):
-            return IconColor(colorSpaceID: 6, components: values)
-        default:
-            return nil
+        case ("srgb", 4): space = 1
+        case ("display-p3", 4): space = 3
+        case ("gray", 2): space = 2
+        case ("extended-srgb", 4): space = 4
+        case ("extended-gray", 2): space = 6
+        default: return nil
         }
+        return IconColor(colorSpaceID: space, components: values, written: written == values ? nil : written)
     }
 
     /// Preset fills, decoded from the oracle's Named Gradient + Color
@@ -352,15 +381,17 @@ public enum IconComposerCompiler {
     }
 
     /// A color's HSL lightness in Display P3, (max + min) / 2, in Double as
-    /// actool compares it. A color of another space is converted as sRGB, a
-    /// gray as the sRGB gray, and arrives a hair under its value: 0.2 at
-    /// 0.199995, 0.85 at 0.849983.
+    /// actool compares it, of the color as written: actool 27.3 takes Display
+    /// P3 gray 0.19996 as dark and 0.84996 as not light, though it stores
+    /// both to three decimals (0.2 and 0.85). Other colors, including grays,
+    /// go through the bounded Display P3 conversion, so the negative green
+    /// component of pure sRGB blue contributes zero.
     static func lightness(_ color: IconColor) -> Double {
-        let c = color.components
+        let c = color.written ?? color.components
         if color.colorSpaceID == 3 { return (max(c[0], c[1], c[2]) + min(c[0], c[1], c[2])) / 2 }
         let srgb = IconColor(colorSpaceID: 1, components: c.count == 2 ? [c[0], c[0], c[0], 1] : c)
         let p = GlassRender.p3(srgb)
-        return (Double(max(p.0, p.1, p.2)) + Double(min(p.0, p.1, p.2))) / 2
+        return (Double(GlassRender.sat(max(p.0, p.1, p.2))) + Double(GlassRender.sat(min(p.0, p.1, p.2)))) / 2
     }
 
     /// Whether a light background is too dark for a dark layer to take
@@ -369,8 +400,6 @@ public enum IconComposerCompiler {
     /// lightness of its two stops; alpha doesn't count. Double decides the
     /// colors on the boundary: 0.29 + 0.11 comes out under 0.4 (dark),
     /// 0.3 + 0.1 doesn't. sRGB gray 0.2 is dark, as for actool; 0.201 is not.
-    /// actool tests the color as written; here the color is rounded to three
-    /// decimals first (`parseColor`), so 0.1996 is dark for actool only.
     static func isDark(_ fill: Fill) -> Bool {
         switch fill {
         case .solid(let color), .automaticGradient(let color): return lightness(color) < 0.2
@@ -384,9 +413,7 @@ public enum IconComposerCompiler {
     /// way; yellow (1, 1, 0) stays, however bright. Of a gradient both stops
     /// must be light: white to gray 0.849 stays. Alpha doesn't count.
     static func isLight(_ fill: Fill) -> Bool {
-        // actool takes sRGB gray 0.85 and not 0.849; converted it is a hair
-        // under 0.85 here.
-        func light(_ color: IconColor) -> Bool { lightness(color) >= (color.colorSpaceID == 3 ? 0.85 : 0.8499) }
+        func light(_ color: IconColor) -> Bool { lightness(color) >= 0.85 }
         switch fill {
         case .solid(let color), .automaticGradient(let color): return light(color)
         case .gradient(let top, let bottom, _): return light(top) && light(bottom)
@@ -454,10 +481,43 @@ public enum IconComposerCompiler {
     }
 
     /// Resolves the translucency value for one appearance: enabled ? value : 0.
+    /// A group without one, or without an entry for the appearance and a
+    /// default, has 0.3 (actool 27.3 probes).
     static func resolveTranslucency(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
-        guard let dict = specializedValue(specializations, appearance: appearance) as? [String: Any],
-              let value = dict["value"] as? Double else { return 0 }
+        guard let dict = specializedValue(specializations, appearance: appearance) as? [String: Any] else { return 0.3 }
+        guard let value = dict["value"] as? Double else { return 0 }
         return (dict["enabled"] as? Bool ?? true) ? Float(value) : 0
+    }
+
+    /// A group's shadow in one appearance as the icon stack stores it: style
+    /// 3 for "neutral", 2 for "layer-color", 0 for "none", and the opacity,
+    /// kept for "none" too. A group without one, or without an entry for the
+    /// appearance and a default, has a neutral shadow at 0.5 (actool 27.3
+    /// probes).
+    static func resolveShadow(_ specializations: [[String: Any]], appearance: Appearance?)
+        -> (style: UInt32, opacity: Float, kind: String) {
+        guard let shadow = specializedValue(specializations, appearance: appearance) as? [String: Any] else {
+            return (3, 0.5, "neutral")
+        }
+        let kind = shadow["kind"] as? String ?? ""
+        let style: UInt32 = switch kind { case "neutral": 3; case "none": 0; default: 2 }
+        return (style, (shadow["opacity"] as? NSNumber)?.floatValue ?? 0, kind)
+    }
+
+    /// A blend mode's number, as CGBlendMode numbers them (actool 27.3: a
+    /// layer's lighten is 5, a group's multiply 1); normal for an unknown one.
+    static func blendModeWord(_ value: Any?) -> UInt32 {
+        let modes = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+                     "soft-light", "hard-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]
+        guard let name = value as? String else { return 0 }
+        if let index = modes.firstIndex(of: name) { return UInt32(index) }
+        return ["plus-darker": 26, "plus-lighter": 27][name] ?? 0
+    }
+
+    /// A group's blur material in one appearance; none (0) without an entry
+    /// for it and a default, or for a null one (actool 27.3 probes).
+    static func resolveBlur(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
+        (specializedValue(specializations, appearance: appearance) as? NSNumber)?.floatValue ?? 0
     }
     // MARK: - Rendering
 
@@ -472,6 +532,11 @@ public enum IconComposerCompiler {
         var width: Int
         var height: Int
         var pixels: [Pixel]
+        /// An SVG whose colors are all light (`SVGPaints`); a bitmap never is.
+        var lightShape = false
+        /// An automatic dark fill paints the interior even for fill="none".
+        var darkMask: [UInt8]?
+        var tintedPixels: [Pixel]?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -489,6 +554,22 @@ public enum IconComposerCompiler {
         let rgba = image.unpack(as: PNG.RGBA<UInt8>.self)
         return LoadedImage(width: image.size.x, height: image.size.y, pixels: rgba.map { Pixel(r: $0.r, g: $0.g, b: $0.b, a: $0.a) })
     }
+
+    static func loadSVG(_ data: Data, needsTint: Bool = true) throws -> LoadedImage {
+        let (w, h) = svgPixelSize(data)
+        let svg = SVGPaints.layer(data)
+        func rasterize(_ source: Data) throws -> LoadedImage {
+            let png = try RsvgConvertRasterizer()
+                .rasterize(svgData: source, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+            return try decodePNG(png)
+        }
+        var image = try rasterize(svg.raster)
+        image.lightShape = svg.light
+        if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
+        if needsTint, let tinted = svg.tinted { image.tintedPixels = try rasterize(tinted).pixels }
+        return image
+    }
+
     static func svgPixelSize(_ data: Data) -> (Int, Int) {
         let text = String(decoding: data.prefix(512), as: UTF8.self)
         func attr(_ name: String) -> Int? {
@@ -533,6 +614,9 @@ public enum IconComposerCompiler {
         // Decode every referenced layer image once.
         var images: [String: LoadedImage] = [:]
         var svgSources: [String: Data] = [:]
+        let tintSources = Set(model.groups.flatMap(\.layers).compactMap { layer in
+            resolveFill(layer.fills, appearance: .tinted) == nil ? layer.imageName(.tinted) : nil
+        })
         for group in model.groups {
             for layer in group.layers {
                 for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
@@ -540,10 +624,7 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        let (w, h) = svgPixelSize(data)
-                        let png = try RsvgConvertRasterizer()
-                            .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                        images[imageName] = try decodePNG(png)
+                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName))
                     } else {
                         images[imageName] = try decodePNG(data)
                     }
@@ -608,10 +689,14 @@ public enum IconComposerCompiler {
         // Backgrounds in appearance order, then layer fills. A custom light
         // fill is Gradient-1 and replaces system-light; a later layer gradient
         // is Gradient-3 because system-dark still occupies a slot.
-        // A fill equal to a preset gradient uses the preset's facet.
+        // A fill equal to a preset gradient uses the preset's facet, a layer's
+        // too (actool 27.3: a layer filled with system-light refers to
+        // "<icon>_Assets/system-light", not a Gradient-N).
         func namedFillSlot(_ fill: Fill) -> String {
             for preset in ["system-light", "system-dark"] where fill == presetFill(preset) {
-                return presetSlot(preset)
+                let name = presetSlot(preset)
+                fillNames[fill] = name
+                return name
             }
             return fillSlot(fill)
         }
@@ -626,7 +711,7 @@ public enum IconComposerCompiler {
             for layer in group.layers {
                 for appearance in appearances {
                     if let fill = resolveFill(layer.fills, appearance: appearance) {
-                        _ = fillSlot(fill)
+                        _ = namedFillSlot(fill)
                     }
                 }
             }
@@ -636,7 +721,7 @@ public enum IconComposerCompiler {
             resolveFill(layer.fills, appearance: appearance).map { fillNames[$0]! }
         }
         func blendWord(_ layer: Layer, _ appearance: Appearance?) -> UInt32 {
-            specializedValue(layer.blends, appearance: appearance) as? String == "lighten" ? 5 : 0
+            blendModeWord(specializedValue(layer.blends, appearance: appearance))
         }
 
         // The single layer image rendition, shared by every group.
@@ -688,7 +773,7 @@ public enum IconComposerCompiler {
                     let rect = placedRect(image: image, layer: layer, group: group)
                     var name = fillName(layer, appearance)
                     if appearance == .dark, let inherited = automaticDarkFill(
-                        model, layer: layer, lightShape: GlassRender.lightShape(image)) {
+                        model, layer: layer, lightShape: image.lightShape) {
                         name = namedFillSlot(inherited)
                     }
                     return IconGroupLayer(
@@ -700,7 +785,7 @@ public enum IconComposerCompiler {
                         blendMode: blendWord(layer, appearance),
                         opacity: resolveOpacity(layer.opacities, appearance: appearance),
                         fillName: name,
-                        hasLighting: layer.glass(appearance))
+                        hasLighting: layer.glass(appearance) && !group.hidden(appearance))
                 }
                 groupRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1,
@@ -723,12 +808,17 @@ public enum IconComposerCompiler {
                 part: solid ? RenditionKey.Part.color.rawValue : 247, identifier: backgroundIdentifier,
                 blurStrength: 0, translucency: 0, shadowStyle: 0, shadowOpacity: 0)]
             for groupFacet in groupFacets.reversed() {
+                let group = groupFacet.group
+                let shadow = resolveShadow(group.shadows, appearance: appearance)
                 children.append(IconStackChild(
                     part: 246, identifier: groupFacet.identifier,
-                    blurStrength: Float(groupFacet.group.blurStrength),
-                    translucency: resolveTranslucency(groupFacet.group.translucency, appearance: appearance),
-                    shadowStyle: groupFacet.group.shadowStyle,
-                    shadowOpacity: Float(groupFacet.group.shadowOpacity)))
+                    blurStrength: resolveBlur(group.blurs, appearance: appearance),
+                    translucency: resolveTranslucency(group.translucency, appearance: appearance),
+                    shadowStyle: shadow.style,
+                    shadowOpacity: shadow.opacity,
+                    blendMode: group.blendMode(appearance),
+                    opacity: group.opacity(appearance),
+                    specular: group.specular(appearance)))
             }
             stackRenditions.append(Rendition(
                 name: input.name, idiom: .universal, scale: .x1,

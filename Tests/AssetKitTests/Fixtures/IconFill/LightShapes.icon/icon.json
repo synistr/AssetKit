@@ -1,0 +1,46 @@
+{
+  "fill": {
+    "solid": "display-p3:0.00000,0.00000,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Gray",
+      "layers": [
+        {
+          "image-name": "gray.svg",
+          "name": "gray"
+        }
+      ]
+    },
+    {
+      "name": "Light",
+      "layers": [
+        {
+          "image-name": "light.svg",
+          "name": "light"
+        }
+      ]
+    },
+    {
+      "name": "Hidden",
+      "layers": [
+        {
+          "image-name": "hidden.svg",
+          "name": "hidden"
+        }
+      ]
+    },
+    {
+      "name": "Yellow",
+      "layers": [
+        {
+          "image-name": "yellow.svg",
+          "name": "yellow"
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
