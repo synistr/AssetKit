@@ -858,4 +858,76 @@ struct IconComposerFillTests {
         #expect(orange.pixelFormat == .bgra8)
         #expect(orange.colorSpaceID == 1)
     }
+
+    // MARK: - A layer's image per appearance (actool 27.3)
+
+    /// The le-image-* and dark-image-* probes: a layer with a white and an
+    /// orange SVG circle in its image-name-specializations on blue, compiled
+    /// by actool 27.3. Each appearance shows its own image, else the default;
+    /// a light entry is for light alone. The dark layer gives way by the dark
+    /// image's shape.
+    @Test("A layer's image-name-specializations give each appearance its image", arguments: [
+        (#"[{"value": "white.svg"}, {"appearance": "light", "value": "orange.svg"}]"#,
+         ["light": "orange", "dark": "white", "tinted": "white"], true),
+        (#"[{"value": "white.svg"}, {"appearance": "dark", "value": "orange.svg"}]"#,
+         ["light": "white", "dark": "orange", "tinted": "white"], false),
+        (#"[{"value": "white.svg"}, {"appearance": "dark", "value": "other.svg"}]"#,
+         ["light": "white", "dark": "other", "tinted": "white"], true),
+    ])
+    func layerAppearanceImages(specializations: String, expected: [String: String], darkTakesBlue: Bool) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Images-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (file, color) in [("white", "#ffffff"), ("orange", "#ff8000"), ("other", "#ffffff")] {
+            try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="\##(color)"/></svg>"##.utf8)
+                .write(to: folder.appendingPathComponent("Assets/\(file).svg"))
+        }
+        let icon: [String: Any] = [
+            "fill": Self.blueFill,
+            "groups": [["layers": [["name": "shape", "image-name-specializations": try Self.json(specializations)]],
+                        "shadow": ["kind": "neutral", "opacity": 0.5], "translucency": ["enabled": true, "value": 0.5]]],
+            "supported-platforms": ["squares": "shared"],
+        ]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        let stems = Dictionary(uniqueKeysWithValues: ["white", "orange", "other"].map { (FacetKeys.identifier("AppIcon_Assets/\($0)"), $0) })
+        var images: [String: String] = [:]
+        var darkFill: String?
+        for rendition in result.renditions {
+            guard case .iconGroup(let body) = rendition.body, let layer = body.layers.first else { continue }
+            let appearance = try #require(rendition.appearance).value
+            images[appearance] = stems[layer.imageIdentifier]
+            if appearance == "dark" { darkFill = layer.fillName }
+        }
+        #expect(images == expected)
+        #expect((darkFill != nil) == darkTakesBlue)
+    }
+
+    /// dark-glass-dark as actool 27.3 compiles it: a layer's glass is read
+    /// per appearance; a dark entry of false takes the lighting off the dark
+    /// layer only.
+    @Test("A layer's glass-specializations give each appearance its lighting", arguments: [
+        (#"{"glass-specializations": [{"value": true}, {"appearance": "dark", "value": false}]}"#,
+         ["light": true, "dark": false, "tinted": true]),
+        (#"{"glass": false}"#, ["light": false, "dark": false, "tinted": false]),
+    ])
+    func layerAppearanceGlass(keys: String, expected: [String: Bool]) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Glass-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/circle.svg"))
+        var layer = try #require(try Self.json(keys) as? [String: Any])
+        layer["image-name"] = "circle.svg"
+        layer["name"] = "circle"
+        let icon: [String: Any] = ["fill": Self.blueFill, "groups": [["layers": [layer]]], "supported-platforms": ["squares": "shared"]]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        var lighting: [String: Bool] = [:]
+        for rendition in result.renditions {
+            guard case .iconGroup(let body) = rendition.body else { continue }
+            lighting[try #require(rendition.appearance).value] = try #require(body.layers.first).hasLighting
+        }
+        #expect(lighting == expected)
+    }
 }

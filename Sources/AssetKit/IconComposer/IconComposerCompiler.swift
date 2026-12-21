@@ -70,15 +70,33 @@ public enum IconComposerCompiler {
     static let appearances: [Appearance?] = [nil, .dark, .tinted]
 
     struct Layer {
+        /// The light image; `imageName(_:)` has each appearance's.
         var imageName: String
+        var darkImageName: String? = nil
+        var tintedImageName: String? = nil
         var scale: Double
         var translation: (Double, Double)
         var fills: [[String: Any]]
         var blends: [[String: Any]]
         var opacities: [[String: Any]]
-        var glass: Bool
-        /// An SVG layer (stored as a vector); any other image is a bitmap.
-        var vector: Bool { imageName.lowercased().hasSuffix(".svg") }
+        /// glass-specializations, a plain "glass" as the default entry (`glass(_:)`).
+        var glasses: [[String: Any]] = []
+        /// An SVG layer in dark (stored as a vector); any other image is a bitmap.
+        var vector: Bool { imageName(.dark).lowercased().hasSuffix(".svg") }
+
+        /// Whether the layer is glass in an appearance (actool 27.3: a dark
+        /// entry of false clears the layer's lighting in dark only).
+        func glass(_ appearance: Appearance?) -> Bool {
+            specializedValue(glasses, appearance: appearance) as? Bool ?? true
+        }
+
+        func imageName(_ appearance: Appearance?) -> String {
+            switch appearance {
+            case .dark: darkImageName ?? imageName
+            case .tinted: tintedImageName ?? imageName
+            default: imageName
+            }
+        }
     }
 
     struct Group {
@@ -112,13 +130,22 @@ public enum IconComposerCompiler {
         return values.compactMap { ($0 as? NSNumber)?.doubleValue }
     }
 
-    /// A layer's image-name-specializations: the "square" idiom's image (iOS, iPadOS and macOS icons), else the
-    /// default one
-    static func imageName(_ specializations: Any?) -> String {
+    /// A layer's image-name-specializations for one appearance: the
+    /// appearance's entry, else the default one, the "square" idiom's first
+    /// (iOS, iPadOS and macOS icons). A light entry is for light alone
+    /// (actool 27.3 probes: `[{white}, {light: orange}]` is orange in light,
+    /// white in dark and tinted; a list with only a light entry doesn't compile).
+    static func imageName(_ specializations: Any?, appearance: Appearance? = nil) -> String {
         let entries = specializations as? [[String: Any]] ?? []
-        let square = entries.first { $0["idiom"] as? String == "square" && $0["appearance"] == nil }
-        let plain = entries.first { $0["idiom"] == nil && $0["appearance"] == nil }
-        return (square ?? plain)?["value"] as? String ?? ""
+        let own = appearance == .dark ? "dark" : appearance == .tinted ? "tinted" : "light"
+        for name in [own, nil] {
+            let matching = entries.filter { $0["appearance"] as? String == name }
+            if let entry = matching.first(where: { $0["idiom"] as? String == "square" })
+                ?? matching.first(where: { $0["idiom"] == nil }) {
+                return entry["value"] as? String ?? ""
+            }
+        }
+        return ""
     }
 
     static func parseModel(_ json: [String: Any]) throws -> IconModel {
@@ -143,14 +170,19 @@ public enum IconComposerCompiler {
                 if let mode = layer["blend-mode"] as? String, !blends.contains(where: { $0["appearance"] == nil }) {
                     blends.insert(["value": mode], at: 0)
                 }
+                let plainImage = layer["image-name"] as? String
+                let images = layer["image-name-specializations"]
                 layers.append(Layer(
-                    imageName: layer["image-name"] as? String ?? imageName(layer["image-name-specializations"]),
+                    imageName: plainImage ?? imageName(images),
+                    darkImageName: plainImage ?? imageName(images, appearance: .dark),
+                    tintedImageName: plainImage ?? imageName(images, appearance: .tinted),
                     scale: (position["scale"] as? NSNumber)?.doubleValue ?? 1,
                     translation: (translation.first ?? 0, translation.count > 1 ? translation[1] : 0),
                     fills: fills,
                     blends: blends,
                     opacities: opacities,
-                    glass: layer["glass"] as? Bool ?? true))
+                    glasses: layer["glass"].map { [["value": $0]] }
+                        ?? layer["glass-specializations"] as? [[String: Any]] ?? []))
             }
             let shadow = group["shadow"] as? [String: Any]
             let blur = (group["blur-material"] as? NSNumber)?.doubleValue
@@ -503,17 +535,18 @@ public enum IconComposerCompiler {
         var svgSources: [String: Data] = [:]
         for group in model.groups {
             for layer in group.layers {
-                guard images[layer.imageName] == nil else { continue }
-                let url = assets.appendingPathComponent(layer.imageName)
-                let data = try Data(contentsOf: url)
-                if layer.imageName.lowercased().hasSuffix(".svg") {
-                    svgSources[layer.imageName] = data
-                    let (w, h) = svgPixelSize(data)
-                    let png = try RsvgConvertRasterizer()
-                        .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                    images[layer.imageName] = try decodePNG(png)
-                } else {
-                    images[layer.imageName] = try decodePNG(data)
+                for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
+                    let url = assets.appendingPathComponent(imageName)
+                    let data = try Data(contentsOf: url)
+                    if imageName.lowercased().hasSuffix(".svg") {
+                        svgSources[imageName] = data
+                        let (w, h) = svgPixelSize(data)
+                        let png = try RsvgConvertRasterizer()
+                            .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+                        images[imageName] = try decodePNG(png)
+                    } else {
+                        images[imageName] = try decodePNG(data)
+                    }
                 }
             }
         }
@@ -651,7 +684,7 @@ public enum IconComposerCompiler {
             groupFacets.append((facet, FacetKeys.identifier(facet), group))
             for appearance in appearances {
                 let layers = group.layers.reversed().map { layer -> IconGroupLayer in
-                    let image = images[layer.imageName]!
+                    let image = images[layer.imageName(appearance)]!
                     let rect = placedRect(image: image, layer: layer, group: group)
                     var name = fillName(layer, appearance)
                     if appearance == .dark, let inherited = automaticDarkFill(
@@ -660,14 +693,14 @@ public enum IconComposerCompiler {
                     }
                     return IconGroupLayer(
                         imageFacetName: "",
-                        imageIdentifier: imageIdentifiers[facetStem(layer.imageName)] ?? 0,
+                        imageIdentifier: imageIdentifiers[facetStem(layer.imageName(appearance))] ?? 0,
                         positionX: Int32(rect.ox),
                         positionY: Int32(rect.oy),
                         width: UInt32(rect.w), height: UInt32(rect.h),
                         blendMode: blendWord(layer, appearance),
                         opacity: resolveOpacity(layer.opacities, appearance: appearance),
                         fillName: name,
-                        hasLighting: layer.glass)
+                        hasLighting: layer.glass(appearance))
                 }
                 groupRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1,
