@@ -265,9 +265,10 @@ public enum IconComposerCompiler {
     /// alpha or opaque, keep their own pixels in dark; the same white circle
     /// as SVG takes the fill). A layer with a fill of its own, plain or in
     /// fill-specializations, takes it when it has no dark fill of its own and
-    /// its fill is light (`isLight`), whatever its shape or image kind, and
-    /// opaque (half-transparent red background: Color-7, alpha 1): white
-    /// gives way, orange stays. nil: the layer keeps its own dark fill.
+    /// its fill is light (`isLight`), whatever its shape or image kind: white
+    /// gives way, orange stays. What the layer gets is the background with
+    /// its own fill's alpha (`withAlpha`). nil: the layer keeps its own dark
+    /// fill.
     static func automaticDarkFill(_ model: IconModel, layer: Layer, lightShape: Bool) -> Fill? {
         guard ownDarkFill(model.fills) == nil, ownDarkFill(layer.fills) == nil else { return nil }
         // A fill that isn't read ("automatic", an automatic gradient) goes by the shape
@@ -279,11 +280,33 @@ public enum IconComposerCompiler {
         }
         let light = backgroundFill(model, appearance: nil)
         guard backgroundFill(model, appearance: .dark) != light, !isDark(light) else { return nil }
-        if own != nil, case .solid(var color) = light {
-            color.components[color.components.count - 1] = 1
-            return .solid(color)
+        return own.map { withAlpha(light, alpha(of: $0)) } ?? light
+    }
+
+    /// A fill's alpha as a layer passes it on in dark: a gradient's is its
+    /// first stop's (actool 27.3: white at 0.5 to light blue at 0.25 gives
+    /// blue at 0.5).
+    static func alpha(of fill: Fill) -> Double {
+        switch fill {
+        case .solid(let color), .automaticGradient(let color), .gradient(let color, _, _): color.components.last ?? 1
         }
-        return light
+    }
+
+    /// The fill with every color at this alpha (actool 27.3: white at 0.5 on
+    /// blue gives blue at 0.5, white on red at 0.5 gives red at 1, white at
+    /// 0.5 on a gradient or an automatic gradient gives a new one of its
+    /// colors at 0.5).
+    static func withAlpha(_ fill: Fill, _ alpha: Double) -> Fill {
+        func set(_ color: IconColor) -> IconColor {
+            var color = color
+            color.components[color.components.count - 1] = alpha
+            return color
+        }
+        switch fill {
+        case .solid(let color): return .solid(set(color))
+        case .automaticGradient(let color): return .automaticGradient(set(color))
+        case .gradient(let top, let bottom, let axis): return .gradient(set(top), set(bottom), axis)
+        }
     }
 
     /// A color's HSL lightness in Display P3, (max + min) / 2, in Double as

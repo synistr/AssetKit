@@ -51,7 +51,7 @@ struct IconComposerFillTests {
         #expect(C.automaticDarkFill(only, layer: only.groups[0].layers[0], lightShape: true) == nil)
     }
 
-    @Test("A plain layer fill gives way in dark, opaque for a solid background")
+    @Test("A plain layer fill gives way in dark, with its own alpha")
     func plainLayerFill() throws {
         let half = ["solid": "display-p3:0.90000,0.10000,0.10000,0.50000"]
         let withFill = try Self.model(fill: half, layerFill: Self.ringGradient)
@@ -425,6 +425,56 @@ struct IconComposerFillTests {
             "fill-specializations": [["value": Self.blueFill], ["appearance": "dark", "value": Self.redFill]],
             "groups": [["layers": [["image-name": "circle.svg", "name": "circle", "fill-specializations": white]]]]])
         #expect(C.automaticDarkFill(own, layer: own.groups[0].layers[0], lightShape: true) == nil)
+    }
+
+    // MARK: - What a layer that gives way gets (actool 27.3, Xcode 27C47)
+
+    /// The background with the alpha of the layer's own fill (an opaque layer
+    /// fill made a half-transparent background opaque, which looked like the
+    /// alpha forced to 1).
+    @Test("A layer that gives way passes its own fill's alpha on", arguments: [
+        // layer fill, background, the dark layer's fill
+        (#"{"solid": "display-p3:1.00000,1.00000,1.00000,0.50000"}"#, #"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#,
+         C.Fill.solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]))),
+        (#"{"solid": "display-p3:1.00000,1.00000,1.00000,0.10000"}"#, #"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#,
+         .solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.1]))),
+        (#"{"solid": "display-p3:0.90000,0.90000,0.90000,0.50000"}"#, #"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#,
+         .solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]))),
+        (#"{"solid": "W"}"#, #"{"solid": "display-p3:0.90000,0.10000,0.10000,0.50000"}"#,
+         .solid(.init(colorSpaceID: 3, components: [0.9, 0.1, 0.1, 1]))),
+        (#"{"solid": "display-p3:1.00000,1.00000,1.00000,0.50000"}"#, #"{"solid": "display-p3:0.90000,0.10000,0.10000,0.50000"}"#,
+         .solid(.init(colorSpaceID: 3, components: [0.9, 0.1, 0.1, 0.5]))),
+        // A gradient passes its first stop's alpha on
+        (#"{"linear-gradient": ["display-p3:1.00000,1.00000,1.00000,0.50000", "display-p3:0.80000,0.90000,1.00000,1.00000"]}"#,
+         #"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#, .solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]))),
+        (#"{"linear-gradient": ["display-p3:1.00000,1.00000,1.00000,0.50000", "display-p3:0.80000,0.90000,1.00000,0.25000"]}"#,
+         #"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#, .solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]))),
+        // A gradient background gets it on both stops
+        (#"{"solid": "display-p3:1.00000,1.00000,1.00000,0.50000"}"#,
+         #"{"linear-gradient": ["display-p3:0.00000,0.00000,1.00000,1.00000", "display-p3:1.00000,0.00000,0.00000,1.00000"]}"#,
+         .gradient(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]), .init(colorSpaceID: 3, components: [1, 0, 0, 0.5]))),
+        (#"{"solid": "W"}"#,
+         #"{"linear-gradient": ["display-p3:0.00000,0.00000,1.00000,0.50000", "display-p3:1.00000,0.00000,0.00000,0.50000"]}"#,
+         .gradient(.init(colorSpaceID: 3, components: [0, 0, 1, 1]), .init(colorSpaceID: 3, components: [1, 0, 0, 1]))),
+        // An automatic gradient: a new one at that alpha
+        (#"{"solid": "display-p3:1.00000,1.00000,1.00000,0.50000"}"#,
+         #"{"automatic-gradient": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#,
+         .automaticGradient(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5]))),
+        (#"{"solid": "W"}"#, #"{"automatic-gradient": "display-p3:0.00000,0.00000,1.00000,0.50000"}"#,
+         .automaticGradient(.init(colorSpaceID: 3, components: [0, 0, 1, 1]))),
+    ])
+    func layerFillAlpha(layerFill: String, background: String, expected: C.Fill) throws {
+        let m = try Self.model(fill: Self.json(background), layerFill: Self.json(layerFill))
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == expected)
+    }
+
+    @Test("A layer's own fill-specializations pass their alpha on as a plain fill")
+    func layerSpecializationsAlpha() throws {
+        let half = try Self.layerModel([["value": Self.p3Fill(1, 1, 1, 0.5)]])
+        #expect(C.automaticDarkFill(half, layer: half.groups[0].layers[0], lightShape: true)
+            == .solid(.init(colorSpaceID: 3, components: [0, 0, 1, 0.5])))
+        let onHalfRed = try Self.layerModel([["value": Self.p3Fill(1, 1, 1)]], fill: Self.p3Fill(0.9, 0.1, 0.1, 0.5))
+        #expect(C.automaticDarkFill(onHalfRed, layer: onHalfRed.groups[0].layers[0], lightShape: true) == .solid(Self.red))
     }
 
     // MARK: - Color spaces (actool 27.3, Xcode 27C47)
