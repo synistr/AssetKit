@@ -26,7 +26,14 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
+      - name: Measure triangle area normalization on a uniform grid
+        run: |
+          xcodebuild -version
+          mkdir -p out/affine
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/inverse_area.m -o fit
+          ./fit out/affine/normalization.bin
       - name: Compare tile origins at the clipping boundary
+        if: always()
         run: |
           xcodebuild -version
           mkdir -p out/affine
