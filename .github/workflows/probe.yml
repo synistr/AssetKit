@@ -26,17 +26,17 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Compare controlled swatches and build separate validation icons
+      - name: Measure independent 32 by 32 swatches and gradient stops
         run: |
           xcodebuild -version
           xcrun actool --version
-          python3 probe/observe_cases.py
+          python3 probe/make_probes27.py
           xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/observe_passes.m -o passes
           lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
           ./passes "$PWD/out/probes" "$lib" > out/probes/record.txt || { tail -12 out/probes/record.txt | cut -c1-144; exit 1; }
           grep -c '^output ' out/probes/record.txt
           grep -E '^catalog |^texture' out/probes/record.txt | head -8 || true
-          python3 probe/observe_cases.py --compact
+          python3 probe/make_probes27.py --compact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -44,6 +44,5 @@ jobs:
           path: |
             out/probes/*.grid
             out/probes/*.period
-            out/probes/*.raw
-            out/probes/record.txt
-            out/holdout/*/Assets.car
+            out/probes/*.stripe
+            out/probes/stops.txt
