@@ -1,0 +1,239 @@
+import Foundation
+import Testing
+@testable import AssetKit
+
+/// Whether an unfilled SVG layer is light, so that it takes the light
+/// background's fill in dark (actool 27.3, Xcode 27C47).
+@Suite("SVG layer paints")
+struct SVGPaintsTests {
+    struct Row: Sendable, CustomTestStringConvertible {
+        var name: String
+        var body: String
+        var root: String
+        var light: Bool
+
+        init(_ name: String, _ body: String, root: String = "", light: Bool) {
+            self.name = name
+            self.body = body
+            self.root = root
+            self.light = light
+        }
+
+        var testDescription: String { name }
+    }
+
+    static func svg(_ body: String, root: String = "") -> Data {
+        Data(("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+            + "width=\"1024\" height=\"1024\" viewBox=\"0 0 1024 1024\" \(root)>\(body)</svg>").utf8)
+    }
+
+    /// Each row is a probe icon compiled by Apple's actool 27.3: this SVG as
+    /// the only layer, without a fill, on a blue background. light: the dark
+    /// layer has the blue.
+    @Test("An unfilled SVG layer is light as for actool 27.3", arguments: rows)
+    func probe(_ row: Row) {
+        #expect(SVGPaints.isLight(Self.svg(row.body, root: row.root)) == row.light)
+    }
+
+    @Test("Colors are read as written, without 8-bit rounding")
+    func colors() {
+        let srgb = { (v: Double) in IconComposerCompiler.IconColor(colorSpaceID: 1, components: [v, v, v, 1]) }
+        #expect(SVGPaints.color("#d9d9d9") == srgb(217.0 / 255))
+        #expect(SVGPaints.color("#DDD") == srgb(13.0 / 15))
+        #expect(SVGPaints.color("rgb(85%, 85%, 85%)") == srgb(0.85))
+        #expect(SVGPaints.color("rgb(216.7 216.7 216.7)") == srgb(216.7 / 255))
+        #expect(SVGPaints.color("hsl(0, 0%, 85%)") == srgb(0.85))
+        #expect(SVGPaints.color("Gainsboro") == srgb(220.0 / 255))
+        #expect(SVGPaints.color("color(display-p3 1 0.7 0.7)")
+            == IconComposerCompiler.IconColor(colorSpaceID: 3, components: [1, 0.7, 0.7, 1]))
+        // Alpha is left out; transparent isn't a color
+        #expect(SVGPaints.color("rgba(0, 0, 0, 0)") == srgb(0))
+        #expect(SVGPaints.color("#ffffff00") == srgb(1))
+        #expect(SVGPaints.color("transparent") == nil)
+        #expect(SVGPaints.color("bogus") == nil)
+    }
+
+    /// Fixtures/IconFill/LightShapes.icon (unfilled SVG squares on blue:
+    /// gray #d6d6d6, gray #d9d9d9, white over a hidden black square, yellow)
+    /// as actool 27.3 compiles it: in dark only #d9d9d9 has a fill, the blue.
+    @Test("Light SVG layers in the compiled icon as actool 27.3")
+    func lightShapesCompiled() throws {
+        let fixtures = Bundle.module.url(forResource: "IconFill", withExtension: nil, subdirectory: "Fixtures")!
+        let result = try IconComposerCompiler.compile(input: .init(
+            name: "AppIcon", directory: fixtures.appendingPathComponent("LightShapes.icon"), idioms: ["iphone"]))
+        var colors: [String: ColorBody] = [:]
+        var fills: [String: String?] = [:]
+        for rendition in result.renditions {
+            switch rendition.body {
+            case .color(let body): colors[rendition.name] = body
+            case .iconGroup(let body) where rendition.appearance == .dark:
+                fills[rendition.name] = try #require(body.layers.first).fillName
+            default: break
+            }
+        }
+        #expect(fills.count == 4)
+        #expect(fills["AppIcon/Gray"] == .some(nil))
+        #expect(fills["AppIcon/Hidden"] == .some(nil))
+        #expect(fills["AppIcon/Yellow"] == .some(nil))
+        let light = try #require(fills["AppIcon/Light"] ?? nil)
+        #expect(colors[light]?.components == [0, 0, 1, 1])
+    }
+
+    @Test("An SVG that doesn't parse is not light")
+    func broken() {
+        #expect(!SVGPaints.isLight(Data("<svg><rect fill=\"#ffffff\"></svg>".utf8)))
+    }
+
+    static let rows: [Row] = [
+        Row("shape-b3b3b3", ##"<circle cx="512" cy="512" r="300" fill="#b3b3b3"/>"##, light: false),
+        Row("shape-cccccc", ##"<circle cx="512" cy="512" r="300" fill="#cccccc"/>"##, light: false),
+        Row("shape-cce6ff", ##"<circle cx="512" cy="512" r="300" fill="#cce6ff"/>"##, light: true),
+        Row("shape-d9d9d9", ##"<circle cx="512" cy="512" r="300" fill="#d9d9d9"/>"##, light: true),
+        Row("shape-e0e0e0", ##"<circle cx="512" cy="512" r="300" fill="#e0e0e0"/>"##, light: true),
+        Row("shape-e6e6e6", ##"<circle cx="512" cy="512" r="300" fill="#e6e6e6"/>"##, light: true),
+        Row("shape-f2f2f2", ##"<circle cx="512" cy="512" r="300" fill="#f2f2f2"/>"##, light: true),
+        Row("shape-ffcccc", ##"<circle cx="512" cy="512" r="300" fill="#ffcccc"/>"##, light: true),
+        Row("shape-ffe6e6", ##"<circle cx="512" cy="512" r="300" fill="#ffe6e6"/>"##, light: true),
+        Row("shape-ffff00", ##"<circle cx="512" cy="512" r="300" fill="#ffff00"/>"##, light: false),
+        Row("spec-none-bare-fill", ##"<circle cx="512" cy="512" r="300" fill="#ffffff"/>"##, light: true),
+        Row("shape-d0d0d0", ##"<circle cx="512" cy="512" r="300" fill="#d0d0d0"/>"##, light: false),
+        Row("shape-d4d4d4", ##"<circle cx="512" cy="512" r="300" fill="#d4d4d4"/>"##, light: false),
+        Row("shape-d6d6d6", ##"<circle cx="512" cy="512" r="300" fill="#d6d6d6"/>"##, light: false),
+        Row("shape-d8d8d8", ##"<circle cx="512" cy="512" r="300" fill="#d8d8d8"/>"##, light: false),
+        Row("shape-d9d9d9", ##"<circle cx="512" cy="512" r="300" fill="#d9d9d9"/>"##, light: true),
+        Row("shape-dadada", ##"<circle cx="512" cy="512" r="300" fill="#dadada"/>"##, light: true),
+        Row("alpha-d9-0500", ##"<rect x="212" y="212" width="600" height="600" fill="#d9d9d9" fill-opacity="0.5"/>"##, light: true),
+        Row("alpha-mix-black-002", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#000000" fill-opacity="0.02"/>"##, light: false),
+        Row("alpha-mix-black-01", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#000000" fill-opacity="0.1"/>"##, light: false),
+        Row("alpha-mix-black-015", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#000000" fill-opacity="0.15"/>"##, light: false),
+        Row("alpha-mix-black-02", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#000000" fill-opacity="0.2"/>"##, light: false),
+        Row("alpha-white-0200", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff" fill-opacity="0.2"/>"##, light: true),
+        Row("alpha-white-0500", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff" fill-opacity="0.5"/>"##, light: true),
+        Row("alpha-white-group-0500", ##"<g opacity="0.5"><rect x="212" y="212" width="600" height="600" fill="#ffffff"/></g>"##, light: true),
+        Row("grad-black-02-white", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#000000"/><stop offset="0.2" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("grad-c0-white", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#c0c0c0"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("grad-e0-f0", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e0e0e0"/><stop offset="1" stop-color="#f0f0f0"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: true),
+        Row("grad-white-08-black", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="0.8" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("grad-white-b0", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b0b0b0"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("grad-white-black", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("grad-white-c0", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c0c0c0"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("over-black-under-white", ##"<rect x="212" y="212" width="600" height="600" fill="#000000"/><rect x="212" y="212" width="600" height="600" fill="#ffffff"/>"##, light: false),
+        Row("over-white-under-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="212" y="212" width="600" height="600" fill="#000000"/>"##, light: false),
+        Row("ring-dadada-4", ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#dadada" stroke-width="4"/>"##, light: true),
+        Row("ring-dadada-40", ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#dadada" stroke-width="40"/>"##, light: true),
+        Row("ring-white-4", ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#ffffff" stroke-width="4"/>"##, light: true),
+        Row("small-d9d9d9", ##"<circle cx="512" cy="512" r="12" fill="#d9d9d9"/>"##, light: true),
+        Row("small-dadada", ##"<circle cx="512" cy="512" r="12" fill="#dadada"/>"##, light: true),
+        Row("split-black-white-010", ##"<rect x="212" y="212" width="60" height="600" fill="#000000"/><rect x="272" y="212" width="540" height="600" fill="#ffffff"/>"##, light: false),
+        Row("split-white-b0-050", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#b0b0b0"/>"##, light: false),
+        Row("split-white-b0-060", ##"<rect x="212" y="212" width="360" height="600" fill="#ffffff"/><rect x="572" y="212" width="240" height="600" fill="#b0b0b0"/>"##, light: false),
+        Row("split-white-black-050", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#000000"/>"##, light: false),
+        Row("split-white-black-080", ##"<rect x="212" y="212" width="480" height="600" fill="#ffffff"/><rect x="692" y="212" width="120" height="600" fill="#000000"/>"##, light: false),
+        Row("split-white-black-090", ##"<rect x="212" y="212" width="540" height="600" fill="#ffffff"/><rect x="752" y="212" width="60" height="600" fill="#000000"/>"##, light: false),
+        Row("split-white-black-095", ##"<rect x="212" y="212" width="570" height="600" fill="#ffffff"/><rect x="782" y="212" width="30" height="600" fill="#000000"/>"##, light: false),
+        Row("split-white-black-097", ##"<rect x="212" y="212" width="582" height="600" fill="#ffffff"/><rect x="794" y="212" width="18" height="600" fill="#000000"/>"##, light: false),
+        Row("split-white-d0-050", ##"<rect x="212" y="212" width="300" height="600" fill="#ffffff"/><rect x="512" y="212" width="300" height="600" fill="#d0d0d0"/>"##, light: false),
+        Row("split-yellow-cyan-050", ##"<rect x="212" y="212" width="300" height="600" fill="#ffff8c"/><rect x="512" y="212" width="300" height="600" fill="#8cffff"/>"##, light: false),
+        Row("sq-9cffff", ##"<rect x="212" y="212" width="600" height="600" fill="#9cffff"/>"##, light: false),
+        Row("sq-9effff", ##"<rect x="212" y="212" width="600" height="600" fill="#9effff"/>"##, light: true),
+        Row("sq-a2ffff", ##"<rect x="212" y="212" width="600" height="600" fill="#a2ffff"/>"##, light: true),
+        Row("sq-acffac", ##"<rect x="212" y="212" width="600" height="600" fill="#acffac"/>"##, light: false),
+        Row("sq-aeffae", ##"<rect x="212" y="212" width="600" height="600" fill="#aeffae"/>"##, light: true),
+        Row("sq-b2ffb2", ##"<rect x="212" y="212" width="600" height="600" fill="#b2ffb2"/>"##, light: true),
+        Row("sq-b6b6ff", ##"<rect x="212" y="212" width="600" height="600" fill="#b6b6ff"/>"##, light: false),
+        Row("sq-b8b8ff", ##"<rect x="212" y="212" width="600" height="600" fill="#b8b8ff"/>"##, light: true),
+        Row("sq-bcbcff", ##"<rect x="212" y="212" width="600" height="600" fill="#bcbcff"/>"##, light: true),
+        Row("sq-d8d8d8", ##"<rect x="212" y="212" width="600" height="600" fill="#d8d8d8"/>"##, light: false),
+        Row("sq-d9d9d9", ##"<rect x="212" y="212" width="600" height="600" fill="#d9d9d9"/>"##, light: true),
+        Row("sq-default-fill", ##"<rect x="212" y="212" width="600" height="600" />"##, light: false),
+        Row("sq-ffb4b4", ##"<rect x="212" y="212" width="600" height="600" fill="#ffb4b4"/>"##, light: false),
+        Row("sq-ffb8b8", ##"<rect x="212" y="212" width="600" height="600" fill="#ffb8b8"/>"##, light: false),
+        Row("sq-ffbaba", ##"<rect x="212" y="212" width="600" height="600" fill="#ffbaba"/>"##, light: false),
+        Row("sq-ffbcbc", ##"<rect x="212" y="212" width="600" height="600" fill="#ffbcbc"/>"##, light: true),
+        Row("sq-ffc0c0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffc0c0"/>"##, light: true),
+        Row("sq-ffffa4", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffa4"/>"##, light: false),
+        Row("sq-ffffa8", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffa8"/>"##, light: false),
+        Row("sq-ffffaa", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffaa"/>"##, light: true),
+        Row("sq-ffffb2", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffb2"/>"##, light: true),
+        Row("sq-white-named", ##"<rect x="212" y="212" width="600" height="600" fill="white"/>"##, light: true),
+        Row("sq-white-style", ##"<rect x="212" y="212" width="600" height="600" style="fill:#ffffff"/>"##, light: true),
+        Row("color-hsl-085", ##"<rect x="212" y="212" width="600" height="600" fill="hsl(0,0%,85%)"/>"##, light: true),
+        Row("color-named-gainsboro", ##"<rect x="212" y="212" width="600" height="600" fill="gainsboro"/>"##, light: true),
+        Row("color-named-lightgray", ##"<rect x="212" y="212" width="600" height="600" fill="lightgray"/>"##, light: false),
+        Row("color-p3-0849", ##"<rect x="212" y="212" width="600" height="600" fill="color(display-p3 0.849 0.849 0.849)"/>"##, light: false),
+        Row("color-p3-0850", ##"<rect x="212" y="212" width="600" height="600" fill="color(display-p3 0.85 0.85 0.85)"/>"##, light: true),
+        Row("color-rgb-2167", ##"<rect x="212" y="212" width="600" height="600" fill="rgb(216.7,216.7,216.7)"/>"##, light: false),
+        Row("color-rgb-pct-0849", ##"<rect x="212" y="212" width="600" height="600" fill="rgb(84.9%,84.9%,84.9%)"/>"##, light: false),
+        Row("color-rgb-pct-0850", ##"<rect x="212" y="212" width="600" height="600" fill="rgb(85%,85%,85%)"/>"##, light: true),
+        Row("color-rgb-pct-0851", ##"<rect x="212" y="212" width="600" height="600" fill="rgb(85.1%,85.1%,85.1%)"/>"##, light: true),
+        Row("color-short-ddd", ##"<rect x="212" y="212" width="600" height="600" fill="#ddd"/>"##, light: true),
+        Row("svg-black-clipped", ##"<defs><clipPath id="c"><rect x="0" y="0" width="1" height="1"/></clipPath></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" clip-path="url(#c)"/>"##, light: false),
+        Row("svg-black-display-none", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" display="none"/>"##, light: false),
+        Row("svg-black-empty-path", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><path d="M 400 400" fill="#000000"/>"##, light: false),
+        Row("svg-black-fill-opacity-0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" fill-opacity="0"/>"##, light: false),
+        Row("svg-black-gradient-unused", ##"<defs><linearGradient id="u"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/>"##, light: true),
+        Row("svg-black-in-defs", ##"<defs><rect id="r" x="312" y="312" width="400" height="400" fill="#000000"/></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/>"##, light: true),
+        Row("svg-black-masked", ##"<defs><mask id="m"><rect x="0" y="0" width="1024" height="1024" fill="#000000"/></mask></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" mask="url(#m)"/>"##, light: false),
+        Row("svg-black-opacity-0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" opacity="0"/>"##, light: false),
+        Row("svg-black-outside", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="2000" y="2000" width="100" height="100" fill="#000000"/>"##, light: false),
+        Row("svg-black-over-white-tiny", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="511" y="511" width="2" height="2" fill="#000000"/>"##, light: false),
+        Row("svg-black-stop-hidden", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#000000"/><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("svg-black-stop-opacity-0", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000" stop-opacity="0"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("svg-black-stroke-none", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff" stroke="none"/>"##, light: true),
+        Row("svg-black-stroke-width-0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff" stroke="#000000" stroke-width="0"/>"##, light: false),
+        Row("svg-black-stroke", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff" stroke="#000000" stroke-width="4"/>"##, light: false),
+        Row("svg-black-under-white", ##"<rect x="312" y="312" width="400" height="400" fill="#000000"/><rect x="212" y="212" width="600" height="600" fill="#ffffff"/>"##, light: false),
+        Row("svg-black-visibility-hidden", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="#000000" visibility="hidden"/>"##, light: false),
+        Row("svg-black-zero-size", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="0" height="0" fill="#000000"/>"##, light: false),
+        Row("svg-current-color-white", ##"<rect x="212" y="212" width="600" height="600" fill="currentColor" color="#ffffff"/>"##, light: true),
+        Row("svg-group-white-child-black", ##"<g fill="#ffffff"><rect x="212" y="212" width="600" height="600"/></g><g fill="#000000"></g>"##, light: true),
+        Row("svg-radial-white-e0", ##"<defs><radialGradient id="g" cx="512" cy="512" r="300" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e0e0e0"/></radialGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: true),
+        Row("svg-rgba-black-0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="rgba(0,0,0,0)"/>"##, light: false),
+        Row("svg-stroke-gradient-white-c0", ##"<defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c0c0c0"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff" stroke="url(#g)" stroke-width="8"/>"##, light: false),
+        Row("svg-white-on-black-group-fill", ##"<g fill="#000000"><rect x="212" y="212" width="600" height="600" fill="#ffffff"/></g>"##, light: true),
+        Row("svg-clip-content-black", ##"<defs><clipPath id="c"><rect x="212" y="212" width="600" height="600" fill="#000000"/></clipPath></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff" clip-path="url(#c)"/>"##, light: true),
+        Row("svg-current-color-default", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="currentColor"/>"##, light: true),
+        Row("svg-current-color-group", ##"<g color="#ffffff"><rect x="212" y="212" width="600" height="600" fill="currentColor"/></g>"##, light: true),
+        Row("svg-empty", ##""##, light: true),
+        Row("svg-fill-inherit", ##"<g fill="#ffffff"><rect x="212" y="212" width="600" height="600" fill="inherit"/></g>"##, light: true),
+        Row("svg-gradient-href-black", ##"<defs><linearGradient id="a"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient><linearGradient id="b" href="#a"/></defs><rect x="212" y="212" width="600" height="600" fill="url(#b)"/>"##, light: false),
+        Row("svg-gradient-href-own-white", ##"<defs><linearGradient id="a"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient><linearGradient id="b" href="#a"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#b)"/>"##, light: false),
+        Row("svg-gradient-no-stops", ##"<defs><linearGradient id="g"/></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="url(#g)"/>"##, light: true),
+        Row("svg-gradient-stop-default", ##"<defs><linearGradient id="g"><stop offset="0"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: false),
+        Row("svg-gradient-stop-style", ##"<defs><linearGradient id="g"><stop offset="0" style="stop-color:#ffffff"/><stop offset="1" style="stop-color:#ffffff"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: true),
+        Row("svg-group-display-none-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><g display="none"><rect x="312" y="312" width="400" height="400" fill="#000000"/></g>"##, light: false),
+        Row("svg-group-stroke-black", ##"<g stroke="#000000"><rect x="212" y="212" width="600" height="600" fill="#ffffff"/></g>"##, light: false),
+        Row("svg-hex8-white-0", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff00"/>"##, light: true),
+        Row("svg-hsl-green-085", ##"<rect x="212" y="212" width="600" height="600" fill="hsl(120,100%,85%)"/>"##, light: true),
+        Row("svg-image-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><image x="312" y="312" width="400" height="400" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNgYGD4D8UQBgAd9AP9yOH2qAAAAABJRU5ErkJggg=="/>"##, light: true),
+        Row("svg-line-white-stroke", ##"<line x1="212" y1="512" x2="812" y2="512" stroke="#ffffff" stroke-width="40"/>"##, light: false),
+        Row("svg-mask-content-black", ##"<defs><mask id="m"><rect width="1024" height="1024" fill="#000000"/></mask></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff" mask="url(#m)"/>"##, light: true),
+        Row("svg-only-fill-none", ##"<rect x="212" y="212" width="600" height="600" fill="none"/>"##, light: true),
+        Row("svg-p3-tint-084", ##"<rect x="212" y="212" width="600" height="600" fill="color(display-p3 1 0.68 0.68)"/>"##, light: false),
+        Row("svg-p3-tint-085", ##"<rect x="212" y="212" width="600" height="600" fill="color(display-p3 1 0.7 0.7)"/>"##, light: true),
+        Row("svg-pattern-black", ##"<defs><pattern id="p" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#000000"/></pattern></defs><rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="url(#p)"/>"##, light: true),
+        Row("svg-polyline-white-stroke", ##"<polyline points="212,212 812,512 212,812" stroke="#ffffff" stroke-width="40"/>"##, light: false),
+        Row("svg-rgb-spaces", ##"<rect x="212" y="212" width="600" height="600" fill="rgb(255 255 255)"/>"##, light: true),
+        Row("svg-root-fill-white", ##"<rect x="212" y="212" width="600" height="600" />"##, root: ##"fill="#ffffff""##, light: true),
+        Row("svg-style-attr-over-attr", ##"<rect x="212" y="212" width="600" height="600" fill="#000000" style="fill:#ffffff"/>"##, light: true),
+        Row("svg-style-cdata-white", ##"<style><![CDATA[ .a { fill: #ffffff; } ]]></style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: true),
+        Row("svg-style-class-black-over-attr", ##"<style>.a{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a" fill="#ffffff"/>"##, light: true),
+        Row("svg-style-class-black-unused", ##"<style>.b{fill:#000000}</style><rect x="212" y="212" width="600" height="600" fill="#ffffff"/>"##, light: true),
+        Row("svg-style-class-white", ##"<style>.a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: true),
+        Row("svg-style-id-white", ##"<style>#r{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" id="r"/>"##, light: true),
+        Row("svg-style-tag-white", ##"<style>rect{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" />"##, light: true),
+        Row("svg-symbol-black-unused", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><symbol id="s"><rect width="10" height="10" fill="#000000"/></symbol>"##, light: false),
+        Row("svg-symbol-black-used", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><symbol id="s"><rect width="10" height="10" fill="#000000"/></symbol><use href="#s"/>"##, light: false),
+        Row("svg-text-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><text x="312" y="600" font-size="200" fill="#000000">A</text>"##, light: false),
+        Row("svg-text-white", ##"<text x="212" y="600" font-size="400" fill="#ffffff">A</text>"##, light: true),
+        Row("svg-transparent", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="transparent"/>"##, light: true),
+        Row("svg-upper-hex", ##"<rect x="212" y="212" width="600" height="600" fill="#FFFFFF"/>"##, light: true),
+        Row("svg-upper-named", ##"<rect x="212" y="212" width="600" height="600" fill="WHITE"/>"##, light: true),
+        Row("svg-url-missing-fallback-white", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="url(#missing) #ffffff"/>"##, light: true),
+        Row("svg-url-missing", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><rect x="312" y="312" width="400" height="400" fill="url(#missing)"/>"##, light: true),
+        Row("svg-use-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><rect id="d" x="312" y="312" width="400" height="400" fill="#000000"/></defs><use href="#d"/>"##, light: false),
+        Row("svg-use-inherits-white", ##"<defs><rect id="d" x="212" y="212" width="600" height="600"/></defs><use href="#d" fill="#ffffff"/>"##, light: true),
+        Row("svg-use-white-only", ##"<defs><rect id="w" x="212" y="212" width="600" height="600" fill="#ffffff"/></defs><use href="#w"/>"##, light: true),
+        Row("svg-use-xlink-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><rect id="d" x="312" y="312" width="400" height="400" fill="#000000"/></defs><use xlink:href="#d"/>"##, light: false),
+    ]
+}

@@ -1,0 +1,376 @@
+import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
+
+/// Whether an unfilled Icon Composer SVG layer is light, so that it takes
+/// the light background's fill in dark (`automaticDarkFill`). actool 27.3
+/// doesn't look at pixels: the layer is light when every color the SVG
+/// paints has a lightness of 0.85 or more (`IconComposerCompiler.isLight`),
+/// whatever its coverage, opacity or visibility. A white square with a black
+/// one hidden under it, clipped away, at opacity 0, of size 0, with
+/// `display="none"` or outside the canvas is not light; neither is 97 %
+/// white beside 3 % black. An SVG that paints no color is light.
+///
+/// What counts, from the probes: each shape's fill (black unless set) and
+/// stroke, `<text>` included, outside `<defs>`; what a `<use>` shows, with
+/// the `<use>`'s own fill inherited; every stop of a gradient a shape paints
+/// with, through its `href` chain. Not counted: `<defs>` content nothing
+/// uses, unused gradients, a fill set on a group without shapes, `<image>`,
+/// pattern content, `transparent`, `currentColor` without a `color`, a
+/// `url()` to nothing without a fallback. Properties come from the `style`
+/// attribute, then the attribute, then the `<style>` sheet: actool takes a
+/// `fill="#fff"` over a class rule that says black.
+enum SVGPaints {
+    typealias Color = IconComposerCompiler.IconColor
+
+    /// False when the SVG doesn't parse.
+    static func isLight(_ data: Data) -> Bool {
+        guard let colors = colors(data) else { return false }
+        return colors.allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
+    }
+
+    /// Every color the SVG paints, in document order; nil when it doesn't parse.
+    static func colors(_ data: Data) -> [Color]? {
+        let tree = TreeBuilder()
+        let parser = XMLParser(data: data)
+        parser.delegate = tree
+        guard parser.parse(), let root = tree.root else { return nil }
+        var ids: [String: Node] = [:]
+        var css = ""
+        func index(_ node: Node) {
+            if let id = node.attributes["id"], ids[id] == nil { ids[id] = node }
+            if node.name == "style" { css += node.text + "\n" }
+            node.children.forEach(index)
+        }
+        index(root)
+        return Walk(ids: ids, sheet: StyleSheet(css)).colors(root)
+    }
+
+    // MARK: - Document
+
+    final class Node {
+        let name: String
+        let attributes: [String: String]
+        var children: [Node] = []
+        var text = ""
+
+        init(name: String, attributes: [String: String]) {
+            self.name = name
+            self.attributes = attributes
+        }
+
+        var classes: [Substring] { attributes["class"]?.split(whereSeparator: \.isWhitespace) ?? [] }
+    }
+
+    private final class TreeBuilder: NSObject, XMLParserDelegate {
+        var root: Node?
+        private var stack: [Node] = []
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                    qualifiedName: String?, attributes: [String: String]) {
+            let local = name.split(separator: ":").last.map(String.init) ?? name
+            let node = Node(name: local, attributes: attributes)
+            if let parent = stack.last { parent.children.append(node) } else { root = node }
+            stack.append(node)
+        }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            stack.removeLast()
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            stack.last?.text += string
+        }
+
+        func parser(_ parser: XMLParser, foundCDATA data: Data) {
+            stack.last?.text += String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    // MARK: - Walk
+
+    private static let shapes: Set = ["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text",
+                                      "tspan", "textPath"]
+    /// Not walked: their content shows only through a reference, or never.
+    private static let skipped: Set = ["defs", "style", "linearGradient", "radialGradient", "image", "foreignObject",
+                                       "title", "desc", "metadata", "script"]
+
+    private struct Walk {
+        let ids: [String: Node]
+        let sheet: StyleSheet
+
+        struct Inherited {
+            var fill = "black"
+            var stroke = "none"
+            var color: String?
+        }
+
+        func colors(_ root: Node) -> [Color] {
+            var out: [Color] = []
+            var using: Set<ObjectIdentifier> = []
+            func walk(_ node: Node, _ parent: Inherited) {
+                guard !skipped.contains(node.name) else { return }
+                var own = parent
+                let properties = properties(node)
+                func value(_ key: String, _ inherited: String?) -> String? {
+                    guard let value = properties[key] else { return inherited }
+                    return value == "inherit" ? inherited : value
+                }
+                own.fill = value("fill", parent.fill) ?? "black"
+                own.stroke = value("stroke", parent.stroke) ?? "none"
+                own.color = value("color", parent.color)
+                if shapes.contains(node.name) {
+                    out += paint(own.fill, color: own.color)
+                    out += paint(own.stroke, color: own.color)
+                }
+                if node.name == "use", let target = reference(node.attributes["href"] ?? node.attributes["xlink:href"]),
+                   !using.contains(ObjectIdentifier(target)) {
+                    using.insert(ObjectIdentifier(target))
+                    walk(target, own)
+                    using.remove(ObjectIdentifier(target))
+                }
+                for child in node.children { walk(child, own) }
+            }
+            walk(root, Inherited())
+            return out
+        }
+
+        /// The element "#id" (or "url(#id)") names.
+        func reference(_ link: String?) -> Node? {
+            guard let link, let hash = link.firstIndex(of: "#") else { return nil }
+            let id = link[link.index(after: hash)...].prefix { $0 != ")" }
+            return ids[String(id).trimmingCharacters(in: .whitespaces)]
+        }
+
+        /// Style attribute over attributes over the style sheet.
+        func properties(_ node: Node) -> [String: String] {
+            var out = sheet.declarations(for: node)
+            for key in ["fill", "stroke", "color", "stop-color"] {
+                if let value = node.attributes[key] { out[key] = value.trimmingCharacters(in: .whitespaces) }
+            }
+            if let style = node.attributes["style"] { out.merge(StyleSheet.declarations(style)) { $1 } }
+            return out
+        }
+
+        func paint(_ value: String, color: String?) -> [Color] {
+            let value = value.trimmingCharacters(in: .whitespaces)
+            let lower = value.lowercased()
+            if lower == "none" { return [] }
+            if lower == "currentcolor" { return color.flatMap(SVGPaints.color).map { [$0] } ?? [] }
+            if lower.hasPrefix("url(") {
+                guard let close = value.firstIndex(of: ")") else { return [] }
+                if let target = reference(String(value[...close])) {
+                    return target.name.hasSuffix("Gradient") ? stops(target) : []
+                }
+                let fallback = value[value.index(after: close)...].trimmingCharacters(in: .whitespaces)
+                return fallback.isEmpty ? [] : paint(fallback, color: color)
+            }
+            return SVGPaints.color(value).map { [$0] } ?? []
+        }
+
+        /// The stops of a gradient and of every gradient its href chain names.
+        func stops(_ gradient: Node) -> [Color] {
+            var out: [Color] = []
+            var seen: Set<ObjectIdentifier> = []
+            var next: Node? = gradient
+            while let node = next, node.name.hasSuffix("Gradient"), seen.insert(ObjectIdentifier(node)).inserted {
+                for stop in node.children where stop.name == "stop" {
+                    let properties = properties(stop)
+                    let value = properties["stop-color"] ?? "black"
+                    out += value.lowercased() == "currentcolor" ? paint(value, color: properties["color"])
+                        : SVGPaints.color(value).map { [$0] } ?? []
+                }
+                next = reference(node.attributes["href"] ?? node.attributes["xlink:href"])
+            }
+            return out
+        }
+    }
+
+    // MARK: - Style sheet
+
+    /// The rules of the SVG's `<style>` elements with simple selectors (`rect`,
+    /// `.a`, `#r`, `rect.a`, lists of them), in CSS order: specificity, then
+    /// document order. Rules with other selectors are left out.
+    struct StyleSheet {
+        struct Rule {
+            var tag: Substring?
+            var classes: [Substring]
+            var id: Substring?
+            var specificity: Int
+            var order: Int
+            var declarations: [String: String]
+        }
+
+        var rules: [Rule] = []
+
+        init(_ text: String) {
+            var css = text
+            while let open = css.range(of: "/*") {
+                let close = css.range(of: "*/", range: open.upperBound..<css.endIndex)
+                css.removeSubrange(open.lowerBound..<(close?.upperBound ?? css.endIndex))
+            }
+            var order = 0
+            for block in css.split(separator: "}") {
+                let parts = block.split(separator: "{", maxSplits: 1)
+                guard parts.count == 2 else { continue }
+                let declarations = Self.declarations(String(parts[1]))
+                for selector in parts[0].split(separator: ",") {
+                    let selector = selector.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let rule = Self.rule(selector, declarations, order) else { continue }
+                    rules.append(rule)
+                    order += 1
+                }
+            }
+            rules.sort { ($0.specificity, $0.order) < ($1.specificity, $1.order) }
+        }
+
+        private static func rule(_ selector: String, _ declarations: [String: String], _ order: Int) -> Rule? {
+            guard !selector.isEmpty, selector.allSatisfy({ $0.isLetter || $0.isNumber || "-_.#*".contains($0) })
+            else { return nil }
+            var rule = Rule(tag: nil, classes: [], id: nil, specificity: 0, order: order, declarations: declarations)
+            var rest = Substring(selector)
+            let tag = rest.prefix { $0 != "." && $0 != "#" }
+            if !tag.isEmpty, tag != "*" {
+                rule.tag = tag
+                rule.specificity += 1
+            }
+            rest = rest.dropFirst(tag.count)
+            while let kind = rest.first {
+                rest = rest.dropFirst()
+                let name = rest.prefix { $0 != "." && $0 != "#" }
+                guard !name.isEmpty else { return nil }
+                rest = rest.dropFirst(name.count)
+                if kind == "." {
+                    rule.classes.append(name)
+                    rule.specificity += 100
+                } else {
+                    rule.id = name
+                    rule.specificity += 10000
+                }
+            }
+            return rule
+        }
+
+        static func declarations(_ text: String) -> [String: String] {
+            var out: [String: String] = [:]
+            for item in text.split(separator: ";") {
+                let kv = item.split(separator: ":", maxSplits: 1)
+                guard kv.count == 2 else { continue }
+                var value = kv[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if let important = value.range(of: "!important") { value = String(value[..<important.lowerBound]) }
+                out[kv[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
+                    = value.trimmingCharacters(in: .whitespaces)
+            }
+            return out
+        }
+
+        func declarations(for node: Node) -> [String: String] {
+            var out: [String: String] = [:]
+            let classes = node.classes
+            for rule in rules {
+                if let tag = rule.tag, tag != node.name { continue }
+                if let id = rule.id, node.attributes["id"] != String(id) { continue }
+                if !rule.classes.allSatisfy(classes.contains) { continue }
+                out.merge(rule.declarations) { $1 }
+            }
+            return out
+        }
+    }
+
+    // MARK: - Colors
+
+    /// A CSS color: `#rgb`, `#rrggbb` (with or without alpha), `rgb()`,
+    /// `rgba()`, `hsl()`, `hsla()`, `color(display-p3 …)`, `color(srgb …)`
+    /// and the CSS names. Alpha is left out, as actool leaves it out (black at
+    /// opacity 0 still counts). nil for `transparent` and what isn't a color.
+    static func color(_ text: String) -> Color? {
+        let text = text.trimmingCharacters(in: .whitespaces).lowercased()
+        func rgb(_ r: Double, _ g: Double, _ b: Double, space: UInt8 = 1) -> Color {
+            Color(colorSpaceID: space, components: [r, g, b].map { min(max($0, 0), 1) } + [1])
+        }
+        if text.hasPrefix("#") {
+            let hex = Array(text.dropFirst())
+            guard hex.allSatisfy(\.isHexDigit) else { return nil }
+            func digits(_ i: Int, _ n: Int) -> Double {
+                Double(Int(String(hex[i..<i + n]), radix: 16)!) / (n == 1 ? 15 : 255)
+            }
+            switch hex.count {
+            case 3, 4: return rgb(digits(0, 1), digits(1, 1), digits(2, 1))
+            case 6, 8: return rgb(digits(0, 2), digits(2, 2), digits(4, 2))
+            default: return nil
+            }
+        }
+        guard let open = text.firstIndex(of: "("), text.hasSuffix(")") else {
+            return namedColors[text].flatMap { color("#" + $0) }
+        }
+        let function = text[..<open]
+        let arguments = text[text.index(after: open)..<text.index(before: text.endIndex)]
+            .split { $0 == "," || $0 == "/" || $0.isWhitespace }.map(String.init)
+        func number(_ s: String, percentScale: Double = 1) -> Double? {
+            s.hasSuffix("%") ? Double(s.dropLast()).map { $0 / 100 * percentScale } : Double(s)
+        }
+        switch function {
+        case "rgb", "rgba":
+            guard arguments.count >= 3 else { return nil }
+            let c = arguments.prefix(3).map { s in s.hasSuffix("%") ? number(s) : Double(s).map { $0 / 255 } }
+            guard let r = c[0], let g = c[1], let b = c[2] else { return nil }
+            return rgb(r, g, b)
+        case "hsl", "hsla":
+            guard arguments.count >= 3, let h = Double(arguments[0].replacingOccurrences(of: "deg", with: "")),
+                  let s = number(arguments[1]), let l = number(arguments[2]) else { return nil }
+            func f(_ n: Double) -> Double {
+                let k = (n + h / 30).truncatingRemainder(dividingBy: 12)
+                return l - s * min(l, 1 - l) * max(-1, min(k - 3, 9 - k, 1))
+            }
+            return rgb(f(0), f(8), f(4))
+        case "color":
+            guard arguments.count >= 4, let r = number(arguments[1]), let g = number(arguments[2]),
+                  let b = number(arguments[3]) else { return nil }
+            switch arguments[0] {
+            case "display-p3": return rgb(r, g, b, space: 3)
+            case "srgb": return rgb(r, g, b)
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// The CSS named colors.
+    static let namedColors: [String: String] = {
+        let table = """
+        aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc
+        bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a
+        burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed
+        cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b
+        darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b
+        darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a
+        darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1
+        darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff
+        firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc
+        ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080
+        honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa
+        lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080
+        lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3
+        lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899
+        lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32
+        linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3
+        mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a
+        mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1
+        moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23
+        orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee
+        palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd
+        powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1
+        saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d
+        silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa
+        springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347
+        turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00
+        yellowgreen 9acd32
+        """
+        let tokens = table.split(whereSeparator: \.isWhitespace)
+        return Dictionary(uniqueKeysWithValues: stride(from: 0, to: tokens.count, by: 2).map {
+            (String(tokens[$0]), String(tokens[$0 + 1]))
+        })
+    }()
+}
