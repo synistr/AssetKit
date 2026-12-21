@@ -283,5 +283,8 @@ struct SVGPaintsTests {
         Row("svg-tspan-black", ##"<text x="212" y="600" font-size="400" fill="#ffffff"><tspan fill="#000000">A</tspan></text>"##, light: true),
         Row("svg-use-in-a", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><rect id="d" width="5" height="5"/></defs><a><use href="#d"/></a>"##, light: true),
         Row("svg-use-of-symbol-in-defs", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><symbol id="s"><rect width="5" height="5"/></symbol></defs><use href="#s"/>"##, light: true),
+        Row("svg-child-spaced-black", ##"<style>.a{fill:#ffffff} g > .a{fill:#000000}</style><g><rect x="212" y="212" width="600" height="600" class="a"/></g>"##, light: false),
+        Row("svg-use-g-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><g id="g"><rect width="5" height="5"/></g></defs><use href="#g"/>"##, light: true),
+        Row("svg-use-svg-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><svg id="s"><rect width="5" height="5"/></svg></defs><use href="#s"/>"##, light: true),
     ]
 }
