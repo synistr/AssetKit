@@ -2,7 +2,8 @@ import Foundation
 
 /// Icon Composer pre-render, following the RenderBox display list that IconRendering builds for
 /// actool 27.0 (`renderedLegacyCompatibleIconWithConfiguration:forDeviceClass:`; recorded from the
-/// framework, glass-lab/FINDINGS-recipe.md). Working space: Display P3, gamma-encoded,
+/// framework, glass-lab/FINDINGS-recipe.md). Working space: extended sRGB, gamma-encoded and
+/// unclamped (a Display P3 color keeps its components outside 0...1, as RenderBox's),
 /// premultiplied Float planes. Per group, back to front: colored or black shadow (blur 22.4,
 /// offset +16/+16, plus-darker), backdrop blur 64 inside the shape (blur material), content
 /// masked by the translucency shader, glow and two glass highlights (plus-lighter). Then the
@@ -68,6 +69,83 @@ enum GlassRender {
         }
     }
 
+    /// A color in the working space.
+    static func working(_ color: IconComposerCompiler.IconColor) -> (Float, Float, Float, Float) {
+        let c = color.components.map(Float.init)
+        switch color.colorSpaceID {
+        case 2, 6: return (c[0], c[0], c[0], c.count > 1 ? c[1] : 1)
+        case 3:
+            let s = convert((c[0], c[1], c[2]), p3ToSRGB)
+            return (s.0, s.1, s.2, c[3])
+        default: return (c[0], c[1], c[2], c[3])
+        }
+    }
+
+    typealias Stop = (color: (Float, Float, Float, Float), location: Float)
+
+    /// A fill's stops in the working space. An automatic gradient is RenderBox's
+    /// `RBColorMakeGradient` (actool 27.3): the color's luma picks how far a second stop moves
+    /// toward white, lighter at the top with the color at 0.7, or for a light color darker at
+    /// the bottom with the color at 0.3; both first gain 20% saturation.
+    static func stops(_ fill: IconComposerCompiler.Fill) -> [Stop] {
+        switch fill {
+        case .solid(let c): return [(working(c), Float(0))]
+        case .gradient(let a, let b, _): return [(working(a), Float(0)), (working(b), Float(1))]
+        case .automaticGradient(let color):
+            // Shaded in the color's own space (a Display P3 color's P3 components).
+            let c = color.components, gray = c.count == 2
+            let rgb = gray ? [c[0], c[0], c[0]] : Array(c.prefix(3))
+            let y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+            let k = y <= 0.25 ? 0.2 : y <= 0.5 ? 0.25 : y <= 0.75 ? 0.3 : -0.1
+            let shaded = rgb.map { v -> Double in
+                let m = v + (v - y) * 0.2
+                return k < 0 ? m * (1 + k) : m + (1 - m) * k
+            }
+            var other = color
+            other.components = gray ? [shaded[0], c[1]] : shaded + [c[3]]
+            let (base, lit) = (working(color), working(other))
+            return y <= 0.75 ? [(lit, Float(0)), (base, Float(0.7))] : [(base, Float(0.3)), (lit, Float(1))]
+        }
+    }
+
+    /// The premultiplied mix of the stops at `t`; layers ease each segment (smoothstep).
+    static func sample(_ stops: [Stop], at t: Float, smooth: Bool) -> (Float, Float, Float, Float) {
+        guard stops.count == 2 else { return stops[0].color }
+        let p = stops[0].color, q = stops[1].color
+        var u = sat((t - stops[0].location) / (stops[1].location - stops[0].location))
+        if smooth { u = u * u * (3 - 2 * u) }
+        let a = p.3 + (q.3 - p.3) * u, k = 1 / max(a, 1e-6)
+        return ((p.0 * p.3 + (q.0 * q.3 - p.0 * p.3) * u) * k, (p.1 * p.3 + (q.1 * q.3 - p.1 * p.3) * u) * k,
+                (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * u) * k, a)
+    }
+
+    /// An SVG's gradient and translucency span the drawn shape. A bitmap keeps its full rect.
+    static func rowBounds(_ a: [Float]) -> (top: Int, height: Int)? {
+        var top = n, bottom = -1
+        for y in 0..<n {
+            let row = y * n
+            for x in 0..<n where a[row + x] > 0 {
+                top = min(top, y); bottom = y
+                break
+            }
+        }
+        return bottom < top ? nil : (top, bottom - top + 1)
+    }
+
+    /// Tinted takes a fill's luma in Display P3, but an image's in sRGB (actool 27.3).
+    static func tinted(_ fill: IconComposerCompiler.Fill) -> IconComposerCompiler.Fill {
+        func gray(_ color: IconComposerCompiler.IconColor) -> IconComposerCompiler.IconColor {
+            let (r, g, b, a) = p3(color)
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            return IconComposerCompiler.IconColor(colorSpaceID: 2, components: [Double(y), Double(a)])
+        }
+        switch fill {
+        case .solid(let c): return .solid(gray(c))
+        case .automaticGradient(let c): return .automaticGradient(gray(c))
+        case .gradient(let a, let b, let axis): return .gradient(gray(a), gray(b), axis)
+        }
+    }
+
     // MARK: resampling and placement
 
     static func keys(_ x: Float) -> Float {
@@ -89,7 +167,7 @@ enum GlassRender {
         }
     }
 
-    /// Source image (straight sRGB 8-bit) -> premultiplied P3 planes resampled to `size`, placed
+    /// Source image (straight sRGB 8-bit) -> premultiplied planes resampled to `size`, placed
     /// on the canvas at `origin`.
     static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int),
                       mask: [UInt8]? = nil, tinted: Bool = false) -> Image {
@@ -101,7 +179,7 @@ enum GlassRender {
             let p = pixels[i]
             let a = Float(mask?[i] ?? p.a) / 255
             guard a > 0 else { continue }
-            let c = convert((Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255), srgbToP3)
+            let c = (Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255)
             src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
         }
         let tx = taps(input: sw, output: dw)
@@ -188,6 +266,7 @@ enum GlassRender {
     }
 
     static func plusDarker(_ dst: inout Image, _ src: Image, alpha: Float) {
+        guard alpha > 0 else { return }
         for i in 0..<count where src.a[i] != 0 {
             let sa = src.a[i] * alpha, da = dst.a[i]
             let oa = min(1, sa + da)
@@ -337,7 +416,7 @@ enum GlassRender {
         let t = d.map { sat($0 / bw) }
         var out = [Float](repeating: 1, count: count)
         for y in 0..<n {
-            let s = sat((Float(y) + 1.5 - bounds.0) / bounds.1)
+            let s = sat((Float(y) + 0.5 - bounds.0) / bounds.1)
             let o1 = ob.1 + (ob.0 - ob.1) * s, o2 = cb.1 + (cb.0 - cb.1) * s
             for x in 0..<n {
                 let i = y * n + x
@@ -469,18 +548,33 @@ enum GlassRender {
         return (stroke, border, a, b)
     }()
 
-    /// Conic strokes are source-over of extended white 1.09961. Draw alphas: light 0.6/0.4,
-    /// dark 0.4/0.25 plus a 0.05 inner stroke. The light black border is system backgrounds only.
-    static func applyRim(_ canvas: inout Image, uncovered: [Float], dark: Bool, systemBackground: Bool) {
+    /// The conic highlights (extended white 1.09961) sit over a white stroke.
+    /// Away from the highlights, actool 27.3 takes black to 20 and mid-gray to 138 in light.
+    static func applyRim(_ canvas: inout Image, uncovered: [Float], dark: Bool, background: IconComposerCompiler.Fill) {
         let rim = rimField
         let (a1, a2): (Float, Float) = dark ? (0.4, 0.25) : (0.6, 0.4)
-        let borderAlpha: Float = dark ? 0.15 : (systemBackground ? 0.12 : 0)
-        let borderColor: Float = dark ? 1 : 0
+        func white(_ color: IconComposerCompiler.IconColor) -> Bool {
+            color.components.dropLast().allSatisfy { $0 == 1 }
+        }
+        let borderAlpha, borderColor: Float
+        if dark {
+            (borderAlpha, borderColor) = (0.15, 1)
+        } else {
+            switch background {
+            case .solid where IconComposerCompiler.isDark(background):
+                (borderAlpha, borderColor) = (0.15, 1)
+            case .solid(let c), .automaticGradient(let c):
+                (borderAlpha, borderColor) = (white(c) ? 0.12 : 0, 0)
+            case .gradient(let a, let b, _):
+                (borderAlpha, borderColor) = (white(a) || white(b) ? 0.12 : 0, 0)
+            }
+        }
         for i in 0..<count {
-            if dark, rim.stroke[i] > 0 {
-                let add = rim.stroke[i] * 0.05
-                canvas.r[i] += add; canvas.g[i] += add; canvas.b[i] += add
-                canvas.a[i] = min(1, canvas.a[i] + add)
+            if rim.stroke[i] > 0 {
+                let a = rim.stroke[i] * (dark ? 0.05 : 0.08)
+                canvas.r[i] += (1 - canvas.r[i]) * a
+                canvas.g[i] += (1 - canvas.g[i]) * a
+                canvas.b[i] += (1 - canvas.b[i]) * a
             }
             for spec in [rim.specA[i] * a1, rim.specB[i] * a2] where spec > 0 {
                 let k = 1 - spec, src = 1.09961 * spec
@@ -517,19 +611,10 @@ enum GlassRender {
         }
         var canvas = Image(fill: 0, 0, 0, 1)
         if let fill = fillForRim {
-            let (top, bottom): (C.IconColor, C.IconColor)
-            switch fill {
-            case .solid(let c): (top, bottom) = (c, c)
-            case .gradient(let a, let b, _): (top, bottom) = (a, b)
-            // actool 27.2 shades an automatic gradient from its color (a
-            // lighter top for a dark color); the flat image uses the color.
-            case .automaticGradient(let c): (top, bottom) = (c, c)
-            }
-            let c0 = p3(top), c1 = p3(bottom)
+            let opaque = stops(fill).map { (color: ($0.color.0, $0.color.1, $0.color.2, Float(1)), location: $0.location) }
             for y in 0..<n {
-                let t = sat((Float(y) + 0.5 - 102.4) / 819.2)
-                let r = c0.0 + (c1.0 - c0.0) * t, g = c0.1 + (c1.1 - c0.1) * t, b = c0.2 + (c1.2 - c0.2) * t
-                for x in 0..<n { canvas.r[y * n + x] = r; canvas.g[y * n + x] = g; canvas.b[y * n + x] = b }
+                let c = sample(opaque, at: (Float(y) + 0.5 - 102.4) / 819.2, smooth: false)
+                for x in 0..<n { canvas.r[y * n + x] = c.0; canvas.g[y * n + x] = c.1; canvas.b[y * n + x] = c.2 }
             }
         }
         // system-light records 0.04/0.2. Custom light and dark record 0.08/0.3 (icr-alt1/010).
@@ -541,11 +626,11 @@ enum GlassRender {
             guard groupOpacity > 0 else { continue }
             var content = Image()
             var glassImage = Image()
-            var bounds: (Float, Float) = (0, Float(n))
+            var minY = Int.max, maxY = Int.min
             var glass = false
-            var minY = n, maxY = 0
             for layer in group.layers.reversed() {
-                guard let image = images[layer.imageName(appearance)] else { continue }
+                let imageName = layer.imageName(appearance)
+                guard let image = images[imageName] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
                 let inherited = appearance == .dark
@@ -559,18 +644,15 @@ enum GlassRender {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
                     }
                 }
-                if let fill {
+                let rows = imageName.lowercased().hasSuffix(".svg") ? rowBounds(placed.a) : (top: oy, height: ph)
+                guard let rows else { continue }
+                minY = min(minY, rows.top)
+                maxY = max(maxY, rows.top + rows.height)
+                if var fill {
+                    if tinted { fill = GlassRender.tinted(fill) }
+                    let fillStops = stops(fill)
                     for y in 0..<n {
-                        let t = sat((Float(y - oy) + 0.5) / Float(ph))
-                        let c: (Float, Float, Float, Float)
-                        switch fill {
-                        case .solid(let s), .automaticGradient(let s): c = p3(s)
-                        case .gradient(let a, let b, _):
-                            let p = p3(a), q = p3(b), e = t * t * (3 - 2 * t)
-                            let al = p.3 + (q.3 - p.3) * e, k = 1 / max(al, 1e-6)
-                            c = ((p.0 * p.3 + (q.0 * q.3 - p.0 * p.3) * e) * k, (p.1 * p.3 + (q.1 * q.3 - p.1 * p.3) * e) * k,
-                                 (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * e) * k, al)
-                        }
+                        let c = sample(fillStops, at: (Float(y - rows.top) + 0.5) / Float(rows.height), smooth: true)
                         for x in 0..<n {
                             let i = y * n + x
                             let a = placed.a[i] * c.3
@@ -585,7 +667,7 @@ enum GlassRender {
                         placed.b[i] *= opacity; placed.a[i] *= opacity
                     }
                 }
-                if tinted {
+                if tinted, fill == nil {
                     for i in 0..<count where placed.a[i] > 0 {
                         let v = 0.2126 * placed.r[i] + 0.7152 * placed.g[i] + 0.0722 * placed.b[i]
                         placed.r[i] = v; placed.g[i] = v; placed.b[i] = v
@@ -596,10 +678,9 @@ enum GlassRender {
                     over(&glassImage, placed)
                     glass = true
                 }
-                minY = min(minY, oy)
-                maxY = max(maxY, oy + ph)
             }
-            if minY < maxY { let k: Float = 1026 / 1024; bounds = (Float(minY) * k, Float(maxY - minY) * k) }
+            guard minY < maxY else { continue }
+            let bounds = (Float(minY), Float(maxY - minY))
             // No shadow in the icon still draws neutral black plus-darker at 0.05.
             // Explicit layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1.
             let shadowSpec = C.resolveShadow(group.shadows, appearance: appearance)
@@ -628,7 +709,8 @@ enum GlassRender {
             }
             blendGroup(&content, over: canvas, mode: group.blendMode(appearance), opacity: groupOpacity)
             let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
-            over(&canvas, content, mask: tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil)
+            let mask = glass && tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil
+            over(&canvas, content, mask: mask)
             if glass {
                 let field = sdf(glassImage.a)
                 plusLighterWhite(&canvas, glow(field.d), alpha: glassAlphas.0 * groupOpacity)
@@ -641,16 +723,15 @@ enum GlassRender {
             }
             for i in 0..<count { covered[i] *= 1 - min(1, content.a[i]) }
         }
-        if appearance != .tinted {
-            let system = fillForRim == nil || fillForRim == C.presetFill("system-light") || fillForRim == C.presetFill("system-dark")
-            applyRim(&canvas, uncovered: covered, dark: appearance == .dark, systemBackground: system)
+        if let fillForRim {
+            applyRim(&canvas, uncovered: covered, dark: appearance == .dark, background: fillForRim)
         }
         var out = [UInt8](repeating: 255, count: count * 4)
         for y in 0..<n {
             for x in 0..<n {
                 let i = y * n + x
                 let a = max(canvas.a[i], 1e-6)
-                let c = convert((canvas.r[i] / a, canvas.g[i] / a, canvas.b[i] / a), p3ToSRGB)
+                let c = (canvas.r[i] / a, canvas.g[i] / a, canvas.b[i] / a)
                 func q(_ v: Float) -> UInt8 { UInt8(min(max(v * 255, 0), 255).rounded()) }
                 out[i * 4] = q(c.2); out[i * 4 + 1] = q(c.1); out[i * 4 + 2] = q(c.0)
             }
