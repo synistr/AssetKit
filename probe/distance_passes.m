@@ -17,10 +17,10 @@ static NSString *capturePath;
 static NSMutableArray *snapshots;
 static int snapCount;
 static void takeSnapshot(id<MTLCommandBuffer> cb,id<MTLTexture> tex) {
-    if(!tex||!cb||tex.storageMode==MTLStorageModeMemoryless||snapCount>32)return;
+    if(!tex||!cb||tex.storageMode==MTLStorageModeMemoryless||snapCount>48)return;
     unsigned long w=tex.width,h=tex.height,f=tex.pixelFormat;
     unsigned bytes=f==115?8:f==65?4:f==25?2:f==80?4:f==10?1:0;
-    if(!bytes||w<128||h<128)return;
+    if(!bytes||w<64||h<64)return;
 
     if(tex.sampleCount!=1) return;
     if(w>1026)w=1026;

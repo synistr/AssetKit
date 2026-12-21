@@ -26,7 +26,13 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
+      - name: Compare our shapes before and after each filter
+        run: |
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          python3 probe/make_probes30.py "$lib"
       - name: Measure independent 32 by 32 swatches and gradient stops
+        if: always()
         run: |
           xcodebuild -version
           xcrun actool --version
@@ -72,3 +78,4 @@ jobs:
             out/probes/*.stripe
             out/probes/stops.txt
             out/precision/*
+            out/distance/*/stage-*.raw
