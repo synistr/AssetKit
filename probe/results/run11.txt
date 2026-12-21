@@ -1,0 +1,17 @@
+LightShapes
+  ISAppearanceTintable  stack: LightShapes_Assets/Color-2 + LightShapes/Yellow + LightShapes/Hidden + LightShapes/Light + LightShapes/Gray | 0x3fc 73 0x3fd 108 0x3fe 68 bytes
+  ISAppearanceTintable  group LightShapes/Gray: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  ISAppearanceTintable  group LightShapes/Hidden: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  ISAppearanceTintable  group LightShapes/Light: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  ISAppearanceTintable  group LightShapes/Yellow: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceDark      stack: LightShapes_Assets/system-dark + LightShapes/Yellow + LightShapes/Hidden + LightShapes/Light + LightShapes/Gray | 0x3fc 73 0x3fd 108 0x3fe 68 bytes
+  UIAppearanceDark      group LightShapes/Gray: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceDark      group LightShapes/Hidden: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceDark      group LightShapes/Light: layer fill LightShapes_Assets/Color-2 = color space 3 [0.0, 0.0, 1.0, 1.0] | 0x3fc 010000000000000001000000000000001b0000004c696768745368617065735f4173736574732f436f6c6f722d3200
+  UIAppearanceDark      group LightShapes/Yellow: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceLight     stack: LightShapes_Assets/Color-2 + LightShapes/Yellow + LightShapes/Hidden + LightShapes/Light + LightShapes/Gray | 0x3fc 73 0x3fd 108 0x3fe 68 bytes
+  UIAppearanceLight     group LightShapes/Gray: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceLight     group LightShapes/Hidden: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceLight     group LightShapes/Light: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  UIAppearanceLight     group LightShapes/Yellow: layer fill none | 0x3fc 010000000000000001000000000000000100000000
+  facets: Color-1 = color space 6 [1.0, 1.0]; Color-2 = color space 3 [0.0, 0.0, 1.0, 1.0]; Color-3 = color space 2 [0.192, 1.0]; Color-4 = color space 2 [0.078, 1.0]; system-dark = gradient of LightShapes_Assets/Color-3 and LightShapes_Assets/Color-4
