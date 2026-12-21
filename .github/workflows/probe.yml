@@ -26,41 +26,18 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Compare our shapes before and after each filter
+      - name: Compare affine planes with different clipping extents
         run: |
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
-          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
-          python3 probe/make_probes35.py "$lib"
-      - name: Compare dynamic and explicit multiply-add filters
-        if: always()
-        run: |
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/filter_test.m -o filter
-          ./filter out/checks/cjump/stage-11-1026-1026-65.raw out/checks/filter.bin
-      - name: Measure interpolation over the full half range
-        if: always()
-        run: |
-          mkdir -p out/checks
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/sample_steps.m -o samples
-          ./samples out/checks/sample.bin probe/sample_steps.metal wide
-      - name: Measure interpolation for synthetic affine planes
-        if: always()
-        run: |
+          xcodebuild -version
           mkdir -p out/affine
           xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/affine.m -o fit
-          ./fit out/affine/fit.bin
-      - name: Compare tile origins with sampled center values
-        if: always()
-        run: |
-          mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/interpolate_tiles.m -o tiles
-          ./tiles "$PWD/out/affine" probe/interpolate_tiles.metal fit
+          for n in 1024 512 2048 256; do
+            ./fit out/affine/fit-$n.bin "$n"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: probes
           retention-days: 5
           path: |
-            out/checks/*/stage-*.raw
-            out/checks/*/notes.txt
-            out/checks/*.bin
             out/affine/*

@@ -4,6 +4,7 @@
 
 typedef struct {float pos[3][4],attr[3][4];} Triangle;
 static uint32_t seed=831733;
+static float viewport;
 static float unit(void){
     seed=1664525u*seed+1013904223u;
     return (seed>>8)*(1.f/16777216);
@@ -34,8 +35,8 @@ static Triangle makeTest(unsigned j,unsigned k){
         py[1]=subpx(h*unit()*.15f)-y;
     }
     for(int i=0;i<3;i++){
-        t.pos[i][0]=px[i]/8.f-1;
-        t.pos[i][1]=1-py[i]/8.f;
+        t.pos[i][0]=px[i]*2.f/viewport-1;
+        t.pos[i][1]=1-py[i]*2.f/viewport;
         t.pos[i][3]=1;
     }
     float d=(px[1]-px[0])*(py[2]-py[0])-(py[1]-py[0])*(px[2]-px[0]);
@@ -57,6 +58,7 @@ static Triangle makeTest(unsigned j,unsigned k){
 }
 int main(int argc,char **argv){
  @autoreleasepool {
+    viewport=argc>2?atoi(argv[2]):1024;
     NSError *err=nil;
     id<MTLDevice> d=MTLCreateSystemDefaultDevice();
     if(!d)return 1;
@@ -69,7 +71,7 @@ int main(int argc,char **argv){
         lib=[d newLibraryWithSource:src options:nil error:&err];
     }
     if(!lib){puts(err.description.UTF8String);return 3;}
-    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:16 height:16 mipmapped:NO];
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:viewport height:viewport mipmapped:NO];
     desc.storageMode=MTLStorageModePrivate;desc.usage=MTLTextureUsageRenderTarget;
     id<MTLTexture> tex=[d newTextureWithDescriptor:desc];
     MTLRenderPipelineDescriptor *pipeline=[MTLRenderPipelineDescriptor new];
@@ -94,6 +96,7 @@ int main(int argc,char **argv){
         id<MTLCommandBuffer> cb=[queue commandBuffer];
         id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:pass];
         [enc setRenderPipelineState:state];
+        [enc setScissorRect:(MTLScissorRect){0,0,16,16}];
         [enc setVertexBuffer:verts offset:0 atIndex:0];
         [enc setFragmentBuffer:data offset:0 atIndex:0];
         [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:n];
