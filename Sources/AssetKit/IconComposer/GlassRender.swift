@@ -122,13 +122,12 @@ enum GlassRender {
         return bottom < top ? nil : (top, bottom - top + 1)
     }
 
-    /// Tinted takes a fill color's luma from its own components (Display P3 red gives 0.2126, as
-    /// sRGB red does), where an image's pixels go by their sRGB values (actool 27.3).
+    /// Tinted takes a fill's luma in Display P3, but an image's in sRGB (actool 27.3).
     static func tinted(_ fill: IconComposerCompiler.Fill) -> IconComposerCompiler.Fill {
         func gray(_ color: IconComposerCompiler.IconColor) -> IconComposerCompiler.IconColor {
-            let c = color.components
-            guard c.count == 4 else { return color }
-            return IconComposerCompiler.IconColor(colorSpaceID: 2, components: [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], c[3]])
+            let (r, g, b, a) = p3(color)
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            return IconComposerCompiler.IconColor(colorSpaceID: 2, components: [Double(y), Double(a)])
         }
         switch fill {
         case .solid(let c): return .solid(gray(c))
@@ -624,7 +623,7 @@ enum GlassRender {
                         placed.b[i] *= opacity; placed.a[i] *= opacity
                     }
                 }
-                if tinted {
+                if tinted, fill == nil {
                     for i in 0..<count where placed.a[i] > 0 {
                         let v = 0.2126 * placed.r[i] + 0.7152 * placed.g[i] + 0.0722 * placed.b[i]
                         placed.r[i] = v; placed.g[i] = v; placed.b[i] = v

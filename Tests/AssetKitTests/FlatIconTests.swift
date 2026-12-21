@@ -72,7 +72,7 @@ struct FlatIconTests {
         #expect(Self.near(pixel(512, 512), apple), "\(pixel(512, 512))")
     }
 
-    @Test("Tinted grays an image by its sRGB values and a fill by its own components", arguments: [
+    @Test("Tinted grays an image in sRGB and a fill in Display P3", arguments: [
         (nil, [54, 54, 54]),
         (p3Red, [54, 54, 54]),
         (p3Green, [183, 183, 183]),
@@ -83,6 +83,13 @@ struct FlatIconTests {
         let pixel = try Self.render(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layer: layer,
                                     image: Self.square((255, 0, 0)), appearance: .tinted)
         #expect(Self.near(pixel(512, 512), apple), "\(pixel(512, 512))")
+    }
+
+    @Test("Tinted converts an sRGB fill to Display P3 before applying layer opacity")
+    func tintedSRGBFill() throws {
+        let pixel = try Self.render(fill: ["solid": "srgb:0,1,0,1"],
+                                    layer: ["fill": ["solid": "srgb:1,0,0,1"], "opacity": 0.5], appearance: .tinted)
+        #expect(Self.near(pixel(512, 512), [44, 44, 44]), "\(pixel(512, 512))")
     }
 
     @Test("An automatic-gradient background is RenderBox's: lighter at the top, or darker at the bottom for a light color",
