@@ -16,7 +16,7 @@ vertex Output makeVertex(uint i [[vertex_id]],uint n [[instance_id]],device cons
     return {t[n].position[i],t[n].attribute[i],n};
 }
 fragment half4 measure(Sample s [[stage_in]], device float4 *result [[buffer(0)]]) {
-    uint2 xy=uint2(s.position.xy);
+    uint2 xy=uint2(s.position.xy)&31u;
     uint row=xy.x+xy.y*16;
     if(row==0){
         result[s.n*16+0]=s.value.interpolate_at_offset(float2(0,0));
