@@ -16,21 +16,12 @@ jobs:
           mkdir -p out/affine
           xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/inverse_area.m -o fit
           ./fit out/affine/normalization.bin
-      - name: Compare tile origins at the clipping boundary
-        if: always()
-        run: |
-          xcodebuild -version
-          mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/crossings.m -o fit
-          ./fit out/affine/crossings.bin
-      - name: Cross-check tile interpolation against the Xcode 27 runner
+      - name: Isolate interpolation at each viewport edge
         if: always()
         run: |
           mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/interpolate_tiles.m -o tiles
-          ./tiles "$PWD/out/affine" probe/interpolate_tiles.metal fit
-          shasum -a 256 out/affine/tiles*.f32 > out/affine/crosscheck.txt
-          rm out/affine/tiles*.f32
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/clip_edges.m -o edges
+          ./edges out/affine/edges.bin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
