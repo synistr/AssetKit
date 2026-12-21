@@ -63,6 +63,11 @@ jobs:
           sw_vers
           xcrun actool --version
           python3 probe/make_probes49.py
+      - name: Separate glyph and circle coverage from light and shadow
+        if: always()
+        run: |
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          python3 probe/make_probes52.py "$lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -78,3 +83,6 @@ jobs:
             out/checks/cjump/stage-01-*.raw
             out/checks/cjump/stage-16-*.raw
             out/checks/cjump/stage-18-*.raw
+            out/components/*/Assets.car
+            out/components/*/notes.txt
+            out/components/*/stage-*.raw
