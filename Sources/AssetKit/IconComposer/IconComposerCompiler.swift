@@ -70,17 +70,33 @@ public enum IconComposerCompiler {
     static let appearances: [Appearance?] = [nil, .dark, .tinted]
 
     struct Layer {
+        /// The light image; `imageName(_:)` has each appearance's.
         var imageName: String
+        var darkImageName: String? = nil
+        var tintedImageName: String? = nil
         var scale: Double
         var translation: (Double, Double)
         var fills: [[String: Any]]
-        /// The fill came from a plain "fill" key, not fill-specializations.
-        var plainFill = false
         var blends: [[String: Any]]
         var opacities: [[String: Any]]
-        var glass: Bool
-        /// An SVG layer (stored as a vector); any other image is a bitmap.
-        var vector: Bool { imageName.lowercased().hasSuffix(".svg") }
+        /// glass-specializations, a plain "glass" as the default entry (`glass(_:)`).
+        var glasses: [[String: Any]] = []
+        /// An SVG layer in dark (stored as a vector); any other image is a bitmap.
+        var vector: Bool { imageName(.dark).lowercased().hasSuffix(".svg") }
+
+        /// Whether the layer is glass in an appearance (actool 27.3: a dark
+        /// entry of false clears the layer's lighting in dark only).
+        func glass(_ appearance: Appearance?) -> Bool {
+            specializedValue(glasses, appearance: appearance) as? Bool ?? true
+        }
+
+        func imageName(_ appearance: Appearance?) -> String {
+            switch appearance {
+            case .dark: darkImageName ?? imageName
+            case .tinted: tintedImageName ?? imageName
+            default: imageName
+            }
+        }
     }
 
     struct Group {
@@ -114,13 +130,22 @@ public enum IconComposerCompiler {
         return values.compactMap { ($0 as? NSNumber)?.doubleValue }
     }
 
-    /// A layer's image-name-specializations: the "square" idiom's image (iOS, iPadOS and macOS icons), else the
-    /// default one
-    static func imageName(_ specializations: Any?) -> String {
+    /// A layer's image-name-specializations for one appearance: the
+    /// appearance's entry, else the default one, the "square" idiom's first
+    /// (iOS, iPadOS and macOS icons). A light entry is for light alone
+    /// (actool 27.3 probes: `[{white}, {light: orange}]` is orange in light,
+    /// white in dark and tinted; a list with only a light entry doesn't compile).
+    static func imageName(_ specializations: Any?, appearance: Appearance? = nil) -> String {
         let entries = specializations as? [[String: Any]] ?? []
-        let square = entries.first { $0["idiom"] as? String == "square" && $0["appearance"] == nil }
-        let plain = entries.first { $0["idiom"] == nil && $0["appearance"] == nil }
-        return (square ?? plain)?["value"] as? String ?? ""
+        let own = appearance == .dark ? "dark" : appearance == .tinted ? "tinted" : "light"
+        for name in [own, nil] {
+            let matching = entries.filter { $0["appearance"] as? String == name }
+            if let entry = matching.first(where: { $0["idiom"] as? String == "square" })
+                ?? matching.first(where: { $0["idiom"] == nil }) {
+                return entry["value"] as? String ?? ""
+            }
+        }
+        return ""
     }
 
     static func parseModel(_ json: [String: Any]) throws -> IconModel {
@@ -145,15 +170,19 @@ public enum IconComposerCompiler {
                 if let mode = layer["blend-mode"] as? String, !blends.contains(where: { $0["appearance"] == nil }) {
                     blends.insert(["value": mode], at: 0)
                 }
+                let plainImage = layer["image-name"] as? String
+                let images = layer["image-name-specializations"]
                 layers.append(Layer(
-                    imageName: layer["image-name"] as? String ?? imageName(layer["image-name-specializations"]),
+                    imageName: plainImage ?? imageName(images),
+                    darkImageName: plainImage ?? imageName(images, appearance: .dark),
+                    tintedImageName: plainImage ?? imageName(images, appearance: .tinted),
                     scale: (position["scale"] as? NSNumber)?.doubleValue ?? 1,
                     translation: (translation.first ?? 0, translation.count > 1 ? translation[1] : 0),
                     fills: fills,
-                    plainFill: layer["fill-specializations"] == nil && layer["fill"] != nil,
                     blends: blends,
                     opacities: opacities,
-                    glass: layer["glass"] as? Bool ?? true))
+                    glasses: layer["glass"].map { [["value": $0]] }
+                        ?? layer["glass-specializations"] as? [[String: Any]] ?? []))
             }
             let shadow = group["shadow"] as? [String: Any]
             let blur = (group["blur-material"] as? NSNumber)?.doubleValue
@@ -233,30 +262,33 @@ public enum IconComposerCompiler {
     /// of an icon.json without any fill.
     static let white = IconColor(colorSpaceID: 6, components: [1, 1])
 
-    /// The icon's own dark fill: the dark entry of its fill-specializations,
-    /// unless that is "automatic" (actool 27.3 probes). Without one the dark
-    /// background is the automatic one, and the dark layers take the light
-    /// fill (`automaticDarkFill`).
-    static func ownDarkFill(_ model: IconModel) -> Any? {
-        let value = model.fills.first { $0["appearance"] as? String == "dark" }?["value"]
+    /// The dark fill of its own in an icon's or a layer's fill-specializations:
+    /// the dark entry, unless that is "automatic" (actool 27.3 probes). Without
+    /// one the icon's dark background is the automatic one, and a layer may
+    /// take the light fill in dark (`automaticDarkFill`).
+    static func ownDarkFill(_ fills: [[String: Any]]) -> Any? {
+        let value = fills.first { $0["appearance"] as? String == "dark" }?["value"]
         return value as? String == "automatic" ? nil : value
     }
 
     /// The background fill of one appearance (actool 27.0, macosx and
     /// iphoneos oracles): the resolved fill; else system-dark in dark, white
-    /// for an icon.json without any fill, system-light for "automatic". The
-    /// automatic dark background is system-dark whatever the light fill is,
-    /// except for a solid one with alpha 0 (Icon Composer's clear background):
-    /// actool keeps it clear in every appearance.
+    /// for an icon.json without a light fill, system-light for "automatic".
+    /// The automatic dark background is system-dark whatever the light fill
+    /// is, except for a solid one with alpha 0 (Icon Composer's clear
+    /// background): actool keeps it clear in every appearance. The tinted
+    /// background is the light one, whatever tinted entry there is (actool
+    /// 27.3 probes).
     static func backgroundFill(_ model: IconModel, appearance: Appearance?) -> Fill {
-        if appearance == .dark, ownDarkFill(model) == nil {
+        if appearance == .tinted { return backgroundFill(model, appearance: nil) }
+        if appearance == .dark, ownDarkFill(model.fills) == nil {
             let light = backgroundFill(model, appearance: nil)
             if case .solid(let color) = light, color.components.last == 0 { return light }
             return presetFill("system-dark")!
         }
-        if let fill = resolveFill(model.fills, appearance: appearance, background: true) { return fill }
+        if let fill = resolveFill(model.fills, appearance: appearance) { return fill }
         if appearance == .dark { return presetFill("system-dark")! }
-        return model.fills.isEmpty ? .solid(white) : presetFill("system-light")!
+        return specializedValue(model.fills, appearance: nil) == nil ? .solid(white) : presetFill("system-light")!
     }
 
     /// A dark layer's fill when the dark background is automatic (the icon
@@ -266,25 +298,57 @@ public enum IconComposerCompiler {
     /// is light. A bitmap layer without a fill never does, whatever its pixels
     /// (actool 27.3: white, light gray and pale PNGs, antialiased or not, with
     /// alpha or opaque, keep their own pixels in dark; the same white circle
-    /// as SVG takes the fill). A layer with a plain fill of its own takes it
-    /// when that fill is light (`isLight`), whatever its shape or image kind,
-    /// and opaque (half-transparent red background: Color-7, alpha 1): white
-    /// gives way, orange stays. nil: the layer keeps its own dark fill.
+    /// as SVG takes the fill). A layer with a fill of its own, plain or in
+    /// fill-specializations, takes it when it has no dark fill of its own and
+    /// its fill is light (`isLight`), whatever its shape or image kind: white
+    /// gives way, orange stays. The fill tested is the one dark falls back
+    /// on, the unqualified one, else the light one. A dark opacity or blend
+    /// mode entry keeps the layer as it is, even with the light value; a dark
+    /// image, glass or hidden entry doesn't (actool 27.3 probes). What the
+    /// layer gets is the background with its own fill's alpha (`withAlpha`).
+    /// nil: the layer keeps its own dark fill.
     static func automaticDarkFill(_ model: IconModel, layer: Layer, lightShape: Bool) -> Fill? {
-        guard ownDarkFill(model) == nil else { return nil }
-        // A plain fill that isn't read (an automatic gradient) goes by the shape
-        if layer.plainFill, let own = resolveFill(layer.fills, appearance: nil) {
+        func hasDarkEntry(_ specializations: [[String: Any]]) -> Bool {
+            specializations.contains { $0["appearance"] as? String == "dark" }
+        }
+        guard ownDarkFill(model.fills) == nil, ownDarkFill(layer.fills) == nil,
+              !hasDarkEntry(layer.opacities), !hasDarkEntry(layer.blends) else { return nil }
+        // A fill that isn't read ("automatic", an automatic gradient) goes by the shape
+        let own = resolveFill(layer.fills, appearance: .dark)
+        if let own {
             guard isLight(own) else { return nil }
         } else {
-            guard layer.fills.isEmpty || layer.plainFill, layer.vector, lightShape else { return nil }
+            guard layer.vector, lightShape else { return nil }
         }
         let light = backgroundFill(model, appearance: nil)
         guard backgroundFill(model, appearance: .dark) != light, !isDark(light) else { return nil }
-        if layer.plainFill, case .solid(var color) = light {
-            color.components[color.components.count - 1] = 1
-            return .solid(color)
+        return own.map { withAlpha(light, alpha(of: $0)) } ?? light
+    }
+
+    /// A fill's alpha as a layer passes it on in dark: a gradient's is its
+    /// first stop's (actool 27.3: white at 0.5 to light blue at 0.25 gives
+    /// blue at 0.5).
+    static func alpha(of fill: Fill) -> Double {
+        switch fill {
+        case .solid(let color), .automaticGradient(let color), .gradient(let color, _, _): color.components.last ?? 1
         }
-        return light
+    }
+
+    /// The fill with every color at this alpha (actool 27.3: white at 0.5 on
+    /// blue gives blue at 0.5, white on red at 0.5 gives red at 1, white at
+    /// 0.5 on a gradient or an automatic gradient gives a new one of its
+    /// colors at 0.5).
+    static func withAlpha(_ fill: Fill, _ alpha: Double) -> Fill {
+        func set(_ color: IconColor) -> IconColor {
+            var color = color
+            color.components[color.components.count - 1] = alpha
+            return color
+        }
+        switch fill {
+        case .solid(let color): return .solid(set(color))
+        case .automaticGradient(let color): return .automaticGradient(set(color))
+        case .gradient(let top, let bottom, let axis): return .gradient(set(top), set(bottom), axis)
+        }
     }
 
     /// A color's HSL lightness in Display P3, (max + min) / 2, in Double as
@@ -331,17 +395,17 @@ public enum IconComposerCompiler {
 
     /// Resolves a fill for one appearance. "automatic" uses the unqualified
     /// fill (Alt1 dark stores the default white). No unqualified fill means
-    /// no overlay (IceCubes front dark). `automatic-gradient` is read for the
-    /// background only (actool 27.2 oracle); a layer's own automatic gradient
-    /// is not checked against actool and stays unfilled, as before.
-    static func resolveFill(
-        _ specializations: [[String: Any]], appearance: Appearance?, background: Bool = false
-    ) -> Fill? {
-        guard let value = specializedValue(specializations, appearance: appearance) else { return nil }
+    /// no overlay (IceCubes front dark). An `automatic-gradient` is a one-stop
+    /// gradient of its color, the background's (actool 27.2 oracle) as a
+    /// layer's (actool 27.3 probes: a Gradient-N facet of the color, light by
+    /// the color's lightness).
+    static func resolveFill(_ specializations: [[String: Any]], appearance: Appearance?) -> Fill? {
+        guard let value = specializedValue(specializations, appearance: appearance, lightFallback: true)
+        else { return nil }
         if let name = value as? String {
             if name == "automatic" {
                 guard appearance != nil else { return nil }
-                return resolveFill(specializations, appearance: nil, background: background)
+                return resolveFill(specializations, appearance: nil)
             }
             return presetFill(name)
         }
@@ -361,25 +425,27 @@ public enum IconComposerCompiler {
             }
             return Fill.gradient(top, bottom, axis)
         }
-        if background, let color = dict["automatic-gradient"] as? String {
+        if let color = dict["automatic-gradient"] as? String {
             return parseColor(color).map { Fill.automaticGradient($0) }
         }
         return nil
     }
 
-    /// The specialization list's value for one appearance: the entry with
-    /// that appearance first, else the entry without an appearance key.
-    static func specializedValue(_ specializations: [[String: Any]], appearance: Appearance?) -> Any? {
-        func matches(_ entry: [String: Any]) -> Bool {
-            guard let entryAppearance = entry["appearance"] as? String else { return appearance == nil }
-            switch entryAppearance {
-            case "dark": return appearance == .dark
-            case "tinted": return appearance == .tinted
-            case "light": return appearance == .light
-            default: return false
-            }
+    /// The specialization list's value for one appearance (actool 27.3
+    /// probes): the entry for that appearance, else the one without an
+    /// appearance key. Light (nil) reads the "light" entry. Dark and tinted
+    /// fall back on the light entry last for a fill (`lightFallback`): a
+    /// layer with only a light white fill is white in every appearance. An
+    /// opacity, blend mode or translucency doesn't: there the light entry is
+    /// for light alone, and dark and tinted take the built-in default.
+    static func specializedValue(
+        _ specializations: [[String: Any]], appearance: Appearance?, lightFallback: Bool = false
+    ) -> Any? {
+        func entry(_ name: String?) -> [String: Any]? {
+            specializations.first { $0["appearance"] as? String == name }
         }
-        return (specializations.first { matches($0) } ?? specializations.first { $0["appearance"] == nil })?["value"]
+        let own = appearance == .dark ? "dark" : appearance == .tinted ? "tinted" : "light"
+        return (entry(own) ?? entry(nil) ?? (lightFallback ? entry("light") : nil))?["value"]
     }
 
     static func resolveOpacity(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
@@ -471,19 +537,20 @@ public enum IconComposerCompiler {
         var svgSources: [String: Data] = [:]
         for group in model.groups {
             for layer in group.layers {
-                guard images[layer.imageName] == nil else { continue }
-                let url = assets.appendingPathComponent(layer.imageName)
-                let data = try Data(contentsOf: url)
-                if layer.imageName.lowercased().hasSuffix(".svg") {
-                    svgSources[layer.imageName] = data
-                    let (w, h) = svgPixelSize(data)
-                    let png = try RsvgConvertRasterizer()
-                        .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                    var image = try decodePNG(png)
-                    image.lightShape = SVGPaints.isLight(data)
-                    images[layer.imageName] = image
-                } else {
-                    images[layer.imageName] = try decodePNG(data)
+                for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
+                    let url = assets.appendingPathComponent(imageName)
+                    let data = try Data(contentsOf: url)
+                    if imageName.lowercased().hasSuffix(".svg") {
+                        svgSources[imageName] = data
+                        let (w, h) = svgPixelSize(data)
+                        let png = try RsvgConvertRasterizer()
+                            .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+                        var image = try decodePNG(png)
+                        image.lightShape = SVGPaints.isLight(data)
+                        images[imageName] = image
+                    } else {
+                        images[imageName] = try decodePNG(data)
+                    }
                 }
             }
         }
@@ -621,7 +688,7 @@ public enum IconComposerCompiler {
             groupFacets.append((facet, FacetKeys.identifier(facet), group))
             for appearance in appearances {
                 let layers = group.layers.reversed().map { layer -> IconGroupLayer in
-                    let image = images[layer.imageName]!
+                    let image = images[layer.imageName(appearance)]!
                     let rect = placedRect(image: image, layer: layer, group: group)
                     var name = fillName(layer, appearance)
                     if appearance == .dark, let inherited = automaticDarkFill(
@@ -630,14 +697,14 @@ public enum IconComposerCompiler {
                     }
                     return IconGroupLayer(
                         imageFacetName: "",
-                        imageIdentifier: imageIdentifiers[facetStem(layer.imageName)] ?? 0,
+                        imageIdentifier: imageIdentifiers[facetStem(layer.imageName(appearance))] ?? 0,
                         positionX: Int32(rect.ox),
                         positionY: Int32(rect.oy),
                         width: UInt32(rect.w), height: UInt32(rect.h),
                         blendMode: blendWord(layer, appearance),
                         opacity: resolveOpacity(layer.opacities, appearance: appearance),
                         fillName: name,
-                        hasLighting: layer.glass)
+                        hasLighting: layer.glass(appearance))
                 }
                 groupRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1,
