@@ -108,6 +108,20 @@ enum GlassRender {
                 (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * u) * k, a)
     }
 
+    /// Rows `top..<top + height` holding any alpha: a layer's gradient and a group's translucency
+    /// span the drawn shape, not the image around it (actool 27.3).
+    static func rowBounds(_ a: [Float]) -> (top: Int, height: Int)? {
+        var top = n, bottom = -1
+        for y in 0..<n {
+            let row = y * n
+            for x in 0..<n where a[row + x] > 0 {
+                top = min(top, y); bottom = y
+                break
+            }
+        }
+        return bottom < top ? nil : (top, bottom - top + 1)
+    }
+
     /// Tinted takes a fill color's luma from its own components (Display P3 red gives 0.2126, as
     /// sRGB red does), where an image's pixels go by their sRGB values (actool 27.3).
     static func tinted(_ fill: IconComposerCompiler.Fill) -> IconComposerCompiler.Fill {
@@ -382,7 +396,7 @@ enum GlassRender {
         let t = d.map { sat($0 / bw) }
         var out = [Float](repeating: 1, count: count)
         for y in 0..<n {
-            let s = sat((Float(y) + 1.5 - bounds.0) / bounds.1)
+            let s = sat((Float(y) + 0.5 - bounds.0) / bounds.1)
             let o1 = ob.1 + (ob.0 - ob.1) * s, o2 = cb.1 + (cb.0 - cb.1) * s
             for x in 0..<n {
                 let i = y * n + x
@@ -577,7 +591,6 @@ enum GlassRender {
             var glassImage = Image()
             var bounds: (Float, Float) = (0, Float(n))
             var glass = false
-            var minY = n, maxY = 0
             for layer in group.layers.reversed() {
                 guard let image = images[layer.imageName] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
@@ -592,11 +605,11 @@ enum GlassRender {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
                     }
                 }
-                if var fill {
+                if var fill, let shape = rowBounds(placed.a) {
                     if tinted { fill = GlassRender.tinted(fill) }
                     let fillStops = stops(fill)
                     for y in 0..<n {
-                        let c = sample(fillStops, at: (Float(y - oy) + 0.5) / Float(ph), smooth: true)
+                        let c = sample(fillStops, at: (Float(y - shape.top) + 0.5) / Float(shape.height), smooth: true)
                         for x in 0..<n {
                             let i = y * n + x
                             let a = placed.a[i] * c.3
@@ -622,10 +635,8 @@ enum GlassRender {
                     over(&glassImage, placed)
                     glass = true
                 }
-                minY = min(minY, oy)
-                maxY = max(maxY, oy + ph)
             }
-            if minY < maxY { let k: Float = 1026 / 1024; bounds = (Float(minY) * k, Float(maxY - minY) * k) }
+            if let shape = rowBounds(content.a) { bounds = (Float(shape.top), Float(shape.height)) }
             // No shadow in the icon still draws neutral black plus-darker at 0.05.
             // Explicit layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1.
             let colored = group.shadowStyle != 0 && !tinted && group.shadowKind == "layer-color"

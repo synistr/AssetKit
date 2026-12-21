@@ -22,6 +22,17 @@ struct FlatIconTests {
         return C.LoadedImage(width: 1024, height: 1024, pixels: pixels)
     }
 
+    /// A 1024 px layer image, a white disc of `radius` around (512, `cy`), clear around it.
+    static func disc(cy: Int, radius: Int) -> C.LoadedImage {
+        var pixels = [C.Pixel](repeating: C.Pixel(), count: 1024 * 1024)
+        for y in 0..<1024 {
+            for x in 0..<1024 where (x - 512) * (x - 512) + (y - cy) * (y - cy) < radius * radius {
+                pixels[y * 1024 + x] = C.Pixel(r: 255, g: 255, b: 255, a: 255)
+            }
+        }
+        return C.LoadedImage(width: 1024, height: 1024, pixels: pixels)
+    }
+
     /// The pre-render of an icon with `fill` and one group holding `layer` (no glass, shadow or
     /// translucency unless `group` says so), as RGB rows.
     static func render(fill: Any, layer: [String: Any]? = nil, group: [String: Any] = [:], image: C.LoadedImage = square(),
@@ -88,6 +99,33 @@ struct FlatIconTests {
         let pixel = try Self.render(fill: ["automatic-gradient": color])
         for (y, expected) in zip([150, 400, 700, 900], apple) {
             #expect(Self.near(pixel(512, y), expected), "row \(y): \(pixel(512, y))")
+        }
+    }
+
+    @Test("A layer's gradient spans its drawn shape, not the image around it", arguments: [
+        ([p3Red, p3Green], [[255, 0, 0], [183, 16, 0], [65, 108, 0], [0, 196, 0], [0, 253, 0]]),
+        (["display-p3:0.20000,0.20000,0.20000,1.00000", "display-p3:0.80000,0.80000,0.80000,1.00000"],
+         [[50, 51, 51], [87, 86, 87], [131, 131, 131], [174, 173, 174], [200, 201, 201]]),
+    ])
+    func layerGradient(stops: [String], apple: [[Int]]) throws {
+        let pixel = try Self.render(fill: ["solid": "display-p3:1.00000,1.00000,1.00000,1.00000"],
+                                    layer: ["fill": ["linear-gradient": stops]])
+        for (y, expected) in zip([220, 400, 520, 640, 760], apple) {
+            #expect(Self.near(pixel(512, y), expected), "row \(y): \(pixel(512, y))")
+        }
+    }
+
+    @Test("Translucency fades over the glass shape's own rows", arguments: [
+        ("disc", 0.8, [300, 400, 444, 588, 732], [247, 215, 197, 127, 59]),
+        ("small disc", 0.5, [250, 300, 400], [236, 215, 163]),
+        ("square", 0.5, [300, 400, 444, 588, 732], [252, 239, 229, 196, 154]),
+    ])
+    func translucency(shape: String, value: Double, rows: [Int], apple: [Int]) throws {
+        let image = shape == "square" ? Self.square() : shape == "disc" ? Self.disc(cy: 512, radius: 300) : Self.disc(cy: 300, radius: 150)
+        let pixel = try Self.render(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layer: ["glass": true],
+                                    group: ["translucency": ["enabled": true, "value": value]], image: image)
+        for (y, expected) in zip(rows, apple) {
+            #expect(Self.near(pixel(512, y), [expected, expected, expected]), "row \(y): \(pixel(512, y))")
         }
     }
 }
