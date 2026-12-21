@@ -26,12 +26,18 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Measure triangle area normalization on a uniform grid
+      - name: Compare tile origins at the clipping boundary
         run: |
           xcodebuild -version
           mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/inverse_area.m -o fit
-          ./fit out/affine/normalization.bin
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/crossings.m -o fit
+          ./fit out/affine/crossings.bin
+      - name: Compare glyphs and outlines at both resolutions
+        if: always()
+        run: |
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          python3 probe/make_probes40.py "$lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -39,3 +45,5 @@ jobs:
           retention-days: 5
           path: |
             out/affine/*
+            out/shapes/*/stage-*.raw
+            out/shapes/*/measurements.txt
