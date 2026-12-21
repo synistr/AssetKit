@@ -295,15 +295,15 @@ public enum IconComposerCompiler {
     /// A color's HSL lightness in Display P3, (max + min) / 2, in Double as
     /// actool compares it, of the color as written: actool 27.3 takes Display
     /// P3 gray 0.19996 as dark and 0.84996 as not light, though it stores
-    /// both as written with three decimals (0.2 and 0.85). A color of another
-    /// space is converted as sRGB, a gray as the sRGB gray, and arrives a hair
-    /// under its value: 0.2 at 0.199995, 0.85 at 0.849983.
+    /// both to three decimals (0.2 and 0.85). Other colors, including grays,
+    /// go through the bounded Display P3 conversion, so the negative green
+    /// component of pure sRGB blue contributes zero.
     static func lightness(_ color: IconColor) -> Double {
         let c = color.written ?? color.components
         if color.colorSpaceID == 3 { return (max(c[0], c[1], c[2]) + min(c[0], c[1], c[2])) / 2 }
         let srgb = IconColor(colorSpaceID: 1, components: c.count == 2 ? [c[0], c[0], c[0], 1] : c)
         let p = GlassRender.p3(srgb)
-        return (Double(max(p.0, p.1, p.2)) + Double(min(p.0, p.1, p.2))) / 2
+        return (Double(GlassRender.sat(max(p.0, p.1, p.2))) + Double(GlassRender.sat(min(p.0, p.1, p.2)))) / 2
     }
 
     /// Whether a light background is too dark for a dark layer to take
@@ -325,10 +325,7 @@ public enum IconComposerCompiler {
     /// way; yellow (1, 1, 0) stays, however bright. Of a gradient both stops
     /// must be light: white to gray 0.849 stays. Alpha doesn't count.
     static func isLight(_ fill: Fill) -> Bool {
-        // actool takes sRGB gray 0.85 and not 0.84999; converted they are
-        // 0.849983 and 0.849973 here. (1, 0.73447, 0.73447), (0.72079,
-        // 0.72079, 1) and (0.6786, 1, 0.6786) stay too.
-        func light(_ color: IconColor) -> Bool { lightness(color) >= (color.colorSpaceID == 3 ? 0.85 : 0.84998) }
+        func light(_ color: IconColor) -> Bool { lightness(color) >= 0.85 }
         switch fill {
         case .solid(let color), .automaticGradient(let color): return light(color)
         case .gradient(let top, let bottom, _): return light(top) && light(bottom)

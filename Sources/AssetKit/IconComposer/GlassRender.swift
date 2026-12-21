@@ -35,8 +35,19 @@ enum GlassRender {
         return c < 0 ? -v : v
     }
 
-    static let srgbToP3: [Float] = [0.82259286, 0.17753395, 0, 0.03319952, 0.96678355, 0, 0.01708535, 0.07239572, 0.91030145]
-    static let p3ToSRGB: [Float] = [1.22474527, -0.22490439, 0, -0.04205797, 1.04208095, 0, -0.01964227, -0.07865486, 1.09853720]
+    // Core Graphics sRGB → Display P3 primaries measured on the linear segment of
+    // the transfer curve, with neutral preserved, and the inverse. The small cross
+    // terms matter at actool's dark and light cutoffs.
+    static let srgbToP3: [Float] = [
+        0.82242610, 0.17755701, 0.00001689,
+        0.03321983, 0.96679823, -0.00001806,
+        0.01707418, 0.07237479, 0.91055103,
+    ]
+    static let p3ToSRGB: [Float] = [
+        1.22500260, -0.22497541, -0.00002719,
+        -0.04209227, 1.04207082, 0.00002145,
+        -0.01962492, -0.07860997, 1.09823489,
+    ]
 
     static func convert(_ rgb: (Float, Float, Float), _ m: [Float]) -> (Float, Float, Float) {
         let l = (toLinear(rgb.0), toLinear(rgb.1), toLinear(rgb.2))
