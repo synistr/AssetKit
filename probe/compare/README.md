@@ -48,3 +48,49 @@ thresholds, each row in increasing x order. Its SHA-256 for the linked run is
 The measurement only uses final image values. No Apple runtime resources
 or intermediate images are inputs. Validate with the other colors, both
 ramps, and earlier probe sets.
+
+### Reproducing the blend and SVG measurements
+
+[Set 20](https://github.com/synistr/AssetKit/actions/runs/50817605618) tests every
+blend name recognized by AssetKit on a group and on the upper of two layers.
+Each column is a different source color. Rows use source opacity 1, 0.75,
+0.5 and 0.25. For layers the lower layer has the same opacity as the upper.
+The opacity probes also set the group's opacity to 0.5.
+
+```sh
+python3 probe/make_probes20.py probes20
+python3 probe/stages.py probes20
+```
+
+The runner reports failure after compiling all 48 inputs because the set includes
+negative cases. Apple's diagnostics list exactly ten valid modes. There should
+be 31 catalogs and 17 logs rejecting an invalid blend mode. Use only inputs
+with an Apple catalog for the pixel comparison.
+
+The stops probe contains 16 uniform gradient swatches. To estimate the
+sRGB green-channel bounds, measure green on the red and blue rows in the
+light rendition. The middle of each strip avoids the icon rim. From this
+directory with the catalog folder in `out`, run
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import numpy as np
+from flatdiff import flats
+pixels = flats(Path("out/stops/Assets.car"))["UIAppearanceAny"]
+green = np.frombuffer(pixels, np.uint8).reshape(1024, 1024, 4)[:, :, 1]
+for row in [0, 2]:
+    g = green[64 * row + 20:64 * row + 44, 384:640].mean()
+    print(g, ((g / 255 + 0.055) / 1.055) ** 2.4)
+PY
+```
+
+The means were 37.976 and 50.609. Truncating their linear values to four
+decimal places gives 0.0193 and 0.0326. In linear sRGB the estimated lower
+bound for green is 0.0193 R + 0.0326 B. Adding 1 − 0.0193 − 0.0326 to that
+bound gives the upper limit. This is a measured approximation. The separate
+gamma, colors, alpha, multi and neutrals panels test intermediate intensities,
+mixed hues, partial opacity and multiple stops.
+
+Use `--match '^(?!(gray-1|gray-2|stops)$)'` with the pixel comparison above
+to exclude all three calibration inputs.
