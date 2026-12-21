@@ -29,8 +29,8 @@ jobs:
         run: |
           xcodebuild -version
           xcrun actool --version
-          python3 probe/make_probes15.py probes15
-          for icon in probes15/*.icon; do
+          python3 probe/make_probes16.py probes16
+          for icon in probes16/*.icon; do
             name=$(basename "$icon" .icon)
             mkdir -p "out/$name"
             xcrun actool "$icon" --compile "out/$name" --app-icon "$name" --platform iphoneos \
