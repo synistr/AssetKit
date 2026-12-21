@@ -37,6 +37,6 @@ with TemporaryDirectory() as d:
     status = probe.collect(Path(d),sys.argv[1])
     for p in Path("out/checks").glob("*/stage-*.raw"):
         i = int(p.name.split('-')[1])
-        if i >= 9 and i <= 16 and p.name.endswith(('-65.raw','-115.raw')) and p.parent.name not in ('sat','satd'):
+        if i >= 9 and i <= 16 and p.name.endswith(('-65.raw','-115.raw')) and p.parent.name not in ('sat','satd','cjump'):
             p.unlink()
     sys.exit(status)

@@ -50,7 +50,7 @@ def collect(tmp,lib):
         p=sp.run(['./distance',str(dest),lib],env={**os.environ,'RB_XML_RECORDER':'2'},stdout=sp.PIPE,stderr=sp.STDOUT)
         meta=[l.strip() for l in p.stdout.decode('utf8','replace').splitlines() if
               any(k in l for k in ('font="','gradient-mask','simplifiedShapeAwareGradientMask','<transform ','placeholder(1,',
-                                    '<display-list xmlns','SNAP ','FILTER ','IMAGE_PARAMS ','VIEWPORT ','<image ','<rect ','<linear-gradient ','<path '))]
+                                    '<display-list xmlns','SNAP ','FILTER ','IMAGE_PARAMS ','VIEWPORT ','GEOMETRY ','DEVICE ','<image ','<rect ','<linear-gradient ','<path '))]
         (dest/'notes.txt').write_text('\n'.join(meta)+'\n')
         raw=sorted(dest.glob('stage-*.raw'))
         if short=='cjump':
@@ -61,7 +61,7 @@ def collect(tmp,lib):
         for file in raw:
             step=int(file.name.split('-')[1])
             if short=='cjump':
-                retain=step in (11,12,13,16,18)
+                retain=step in (0,1,11,12,13,16,18)
             elif short in ('sw','sc'):
                 retain=step in (1,2,3,4,5)
             else:

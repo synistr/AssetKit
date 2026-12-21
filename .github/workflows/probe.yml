@@ -44,6 +44,12 @@ jobs:
           mkdir -p out/affine
           xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/order.m -o order
           ./order out/affine/order.bin
+      - name: Measure interpolation for the same circle at different texture allocations
+        if: always()
+        run: |
+          mkdir -p out/affine
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/padded.m -o padded
+          ./padded out/affine/padding.bin
       - name: Measure the image quad and source texture rect at the draw call
         if: always()
         run: |
@@ -68,5 +74,7 @@ jobs:
             out/repeat*/*/Assets.car
             out/repeat*/*/stage*.png
             out/checks/cjump/*.car
+            out/checks/cjump/stage-00-*.raw
+            out/checks/cjump/stage-01-*.raw
             out/checks/cjump/stage-16-*.raw
             out/checks/cjump/stage-18-*.raw

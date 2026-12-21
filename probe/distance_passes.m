@@ -10,6 +10,7 @@
  int level;
  id<MTLCommandBuffer> cmd;
  id<MTLTexture> texOut;
+ id<MTLBuffer> vertexData;
 }
 +(id)view:(id)device stage:(int)stage;
 @end
@@ -77,6 +78,13 @@ static void observeImage(const void *src,NSUInteger bytes){
     for (int j=29;j<33;j++) printf(" %.9g",v[j]);
     printf("\n");
 }
+static void observeRect(const void *src, NSUInteger bytes) {
+    if (!src || bytes < 6*sizeof(float)) return;
+    const float *v=src;
+    if (!(v[0]>0 && v[0]<16 && v[3]<0 && v[3]>-16 && v[1]==0 && v[2]==0 &&
+          fabsf(v[4])<16 && fabsf(v[5])<16)) return;
+    printf("GEOMETRY %d %.9g %.9g %.9g %.9g\n",snapCount,v[0],v[3],v[4],v[5]);
+}
 @implementation ViewDevice
 + (id)view:(id)d stage:(int)s{
  ViewDevice *o=[ViewDevice alloc];
@@ -91,6 +99,28 @@ static void observeImage(const void *src,NSUInteger bytes){
 - (void)forwardInvocation:(NSInvocation *)inv {
  NSString *key=NSStringFromSelector(inv.selector);
  int l=level;
+
+ if(l==3 && ([key isEqualToString:@"setVertexBuffer:offset:atIndex:"] ||
+             [key isEqualToString:@"setVertexBufferOffset:atIndex:"])) {
+    BOOL full=[key isEqualToString:@"setVertexBuffer:offset:atIndex:"];
+    NSUInteger offset=0,index=0;
+    [inv getArgument:&offset atIndex:full?3:2];
+    [inv getArgument:&index atIndex:full?4:3];
+    if(!index){
+        if(full){
+            __unsafe_unretained id<MTLBuffer> buf=nil;
+            [inv getArgument:&buf atIndex:2];
+            vertexData=buf;
+        }
+        if(vertexData && vertexData.storageMode!=MTLStorageModePrivate && vertexData.contents && offset<=vertexData.length)
+            observeRect((const char*)vertexData.contents+offset,vertexData.length-offset);
+    }
+ }
+ if(l==3 && [key isEqualToString:@"setVertexBytes:length:atIndex:"]){
+    const void *buf; NSUInteger bytes,index;
+    [inv getArgument:&buf atIndex:2];[inv getArgument:&bytes atIndex:3];[inv getArgument:&index atIndex:4];
+    if(!index) {vertexData=nil;observeRect(buf,bytes);}
+ }
 
  if(l==3&&[key isEqualToString:@"setViewport:"]) {
     MTLViewport v;
@@ -114,7 +144,7 @@ static void observeImage(const void *src,NSUInteger bytes){
  [inv invokeWithTarget:base];
  if(l==3 && [key isEqualToString:@"endEncoding"]) {
     if(texOut)takeSnapshot(cmd,texOut);
-    cmd=nil;texOut=nil;
+    cmd=nil;texOut=nil;vertexData=nil;
  }
  BOOL wrap=(l==0 && [key containsString:@"newCommandQueue"])||
            (l==1 && [key hasPrefix:@"commandBuffer"])||
@@ -149,6 +179,8 @@ static void deviceProbe(NSString *dir){
   SEL sel=NSSelectorFromString(@"sharedDefaultDevice");
   Method me=class_getClassMethod(cls,sel);
   id d=((id(*)(id,SEL))method_getImplementation(me))(cls,sel);
+  id<MTLDevice> gpu=[d device];
+  printf("DEVICE %s\n",gpu.name.UTF8String);
   myDevice=measuredDevice(d,dir);
   method_setImplementation(me,(IMP)drawShared);
 }
