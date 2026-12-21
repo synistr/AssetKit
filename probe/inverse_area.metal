@@ -12,7 +12,7 @@ struct Sample {
     uint n [[flat]];
 };
 vertex Vertex area(uint i [[vertex_id]],uint index [[instance_id]],constant uint& start [[buffer(0)]]) {
-    uint n=index+start;
+    uint n=(index+start)<<1;
     float w=256.f+float((n+511u)>>9)*(1.f/256);
     float z=float((-n)&511u)*(1.f/256);
     float x=192.f+(i==1?w:(i==2?z:0));
