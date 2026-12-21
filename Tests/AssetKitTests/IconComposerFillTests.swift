@@ -45,6 +45,10 @@ struct IconComposerFillTests {
         #expect(C.backgroundFill(m, appearance: .dark) == .solid(clear))
         #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == nil)
         #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: .dark) != nil)
+        // The same as the only entry of fill-specializations (actool 27.3)
+        let only = try Self.model(specializations: [["value": ["solid": "display-p3:0.00000,0.00000,0.00000,0.00000"]]])
+        #expect(C.backgroundFill(only, appearance: .dark) == .solid(clear))
+        #expect(C.automaticDarkFill(only, layer: only.groups[0].layers[0], lightShape: true) == nil)
     }
 
     @Test("A plain layer fill gives way in dark, opaque for a solid background")
@@ -149,6 +153,83 @@ struct IconComposerFillTests {
         let gray = C.IconColor(colorSpaceID: 3, components: [0.2, 0.2, 0.2, 1])
         let light = try Self.model(fill: ["solid": "display-p3:0.20000,0.20000,0.20000,1.00000"], layerFill: Self.ringGradient)
         #expect(C.automaticDarkFill(light, layer: light.groups[0].layers[0], lightShape: true) == .solid(gray))
+    }
+
+    // MARK: - An icon's own dark fill (actool 27.3, Xcode 27C47)
+
+    static let blue = C.IconColor(colorSpaceID: 3, components: [0, 0, 1, 1])
+    static let plainRed = C.IconColor(colorSpaceID: 3, components: [1, 0, 0, 1])
+    static var blueFill: [String: Any] { ["solid": "display-p3:0.00000,0.00000,1.00000,1.00000"] }
+    static var redFill: [String: Any] { ["solid": "display-p3:1.00000,0.00000,0.00000,1.00000"] }
+
+    static func model(specializations: [[String: Any]], layerFill: Any? = nil) throws -> C.IconModel {
+        var layer: [String: Any] = ["image-name": "circle.svg", "name": "circle"]
+        if let layerFill { layer["fill"] = layerFill }
+        return try C.parseModel(["groups": [["layers": [layer]]], "fill-specializations": specializations])
+    }
+
+    /// A white circle on blue, compiled by actool 27.3 with each of these
+    /// fill-specializations: the dark background is system-dark and the
+    /// dark layer has the blue fill.
+    @Test("Without a dark fill of its own an icon is system-dark, and its dark layers take the light fill")
+    func automaticDarkBackground() throws {
+        let cases: [[[String: Any]]] = [
+            [["value": Self.blueFill]],
+            [["value": Self.blueFill], ["appearance": "dark", "value": "automatic"]],
+            [["value": Self.blueFill], ["appearance": "tinted", "value": Self.redFill]],
+        ]
+        for specializations in cases {
+            let m = try Self.model(specializations: specializations)
+            #expect(C.backgroundFill(m, appearance: nil) == .solid(Self.blue))
+            #expect(C.backgroundFill(m, appearance: .dark) == C.presetFill("system-dark"))
+            #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == .solid(Self.blue))
+        }
+        // The same for the presets as the only fill
+        for name in ["automatic", "system-light"] {
+            let m = try Self.model(specializations: [["value": name]])
+            #expect(C.backgroundFill(m, appearance: nil) == C.presetFill("system-light"))
+            #expect(C.backgroundFill(m, appearance: .dark) == C.presetFill("system-dark"))
+            #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == C.presetFill("system-light"))
+        }
+        // A layer with a light fill of its own gives way too
+        let ring = try Self.model(specializations: [["value": Self.blueFill]], layerFill: Self.ringGradient)
+        #expect(C.automaticDarkFill(ring, layer: ring.groups[0].layers[0], lightShape: true) == .solid(Self.blue))
+    }
+
+    /// The same icon with a dark fill of its own: that fill is the dark
+    /// background, and actool leaves the dark layer as it is, also when the
+    /// dark fill is system-dark or the light fill again.
+    @Test("An icon's own dark fill is its dark background, and its dark layers keep their fill")
+    func ownDarkBackground() throws {
+        let cases: [(Any, C.Fill)] = [
+            (Self.redFill, .solid(Self.plainRed)),
+            (Self.blueFill, .solid(Self.blue)),
+            ("system-dark", C.presetFill("system-dark")!),
+            ("system-light", C.presetFill("system-light")!),
+            (["automatic-gradient": "display-p3:1.00000,0.00000,0.00000,1.00000"], .automaticGradient(Self.plainRed)),
+            (["linear-gradient": ["display-p3:1.00000,0.00000,0.00000,1.00000", "display-p3:0.00000,0.00000,1.00000,1.00000"]],
+             .gradient(Self.plainRed, Self.blue)),
+            (["solid": "display-p3:0.00000,0.00000,0.00000,0.00000"],
+             .solid(C.IconColor(colorSpaceID: 3, components: [0, 0, 0, 0]))),
+        ]
+        for (dark, expected) in cases {
+            let m = try Self.model(specializations: [["value": Self.blueFill], ["appearance": "dark", "value": dark]])
+            #expect(C.backgroundFill(m, appearance: nil) == .solid(Self.blue))
+            #expect(C.backgroundFill(m, appearance: .dark) == expected)
+            #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == nil)
+        }
+        // The dark entry counts wherever it stands, and without a light one
+        let first = try Self.model(specializations: [["appearance": "dark", "value": Self.redFill], ["value": Self.blueFill]])
+        #expect(C.backgroundFill(first, appearance: .dark) == .solid(Self.plainRed))
+        #expect(C.automaticDarkFill(first, layer: first.groups[0].layers[0], lightShape: true) == nil)
+        let only = try Self.model(specializations: [["appearance": "dark", "value": Self.redFill]])
+        #expect(C.backgroundFill(only, appearance: .dark) == .solid(Self.plainRed))
+        #expect(C.automaticDarkFill(only, layer: only.groups[0].layers[0], lightShape: true) == nil)
+        // A layer with a light fill of its own keeps it as well
+        let ring = try Self.model(
+            specializations: [["value": Self.blueFill], ["appearance": "dark", "value": Self.redFill]],
+            layerFill: Self.ringGradient)
+        #expect(C.automaticDarkFill(ring, layer: ring.groups[0].layers[0], lightShape: true) == nil)
     }
 
     // MARK: - automatic-gradient (actool 27.2, Xcode 27B52)
