@@ -610,10 +610,6 @@ enum GlassRender {
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
                 var placed = place(image, size: (pw, ph), origin: (ox, oy))
-                let rows = imageName.lowercased().hasSuffix(".svg") ? rowBounds(placed.a) : (top: oy, height: ph)
-                guard let rows else { continue }
-                minY = min(minY, rows.top)
-                maxY = max(maxY, rows.top + rows.height)
                 var fill = C.resolveFill(layer.fills, appearance: appearance)
                 if appearance == .dark,
                    let inherited = C.automaticDarkFill(model, layer: layer, lightShape: lightShape(image)) {
@@ -623,6 +619,10 @@ enum GlassRender {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
                     }
                 }
+                let rows = imageName.lowercased().hasSuffix(".svg") ? rowBounds(placed.a) : (top: oy, height: ph)
+                guard let rows else { continue }
+                minY = min(minY, rows.top)
+                maxY = max(maxY, rows.top + rows.height)
                 if var fill {
                     if tinted { fill = GlassRender.tinted(fill) }
                     let fillStops = stops(fill)
