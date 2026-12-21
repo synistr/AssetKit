@@ -68,12 +68,17 @@ enum SVGPaints {
             node.overrides = walk.overrides(node, paint: paint, hasCSS: !css.isEmpty)
             if !node.overrides.isEmpty { changes = true }
             if light && node.replaceFill { needsMask = true }
-            if node.name == "stop", let value = paint["stop-color"], let gray = tintedStop(value) {
-                node.tint = gray
-                needsTint = true
+            if node.name == "stop", let value = paint["stop-color"], let c = stopColor(value) {
+                node.stop = c
+                if c.x != c.y || c.y != c.z {
+                    node.overrides += ";stop-color:\(rgb(c)) !important"
+                    node.tint = rgb(SIMD4(repeating: c.w))
+                    needsTint = true
+                    changes = true
+                }
             }
             node.children.forEach(prepare)
-            if node.name.hasSuffix("Gradient"), walk.matchTransparentEnd(node) { changes = true }
+            if node.name.hasSuffix("Gradient"), walk.premultiply(node) { changes = true }
         }
         prepare(root)
         return Layer(light: light, raster: changes ? root.svg() : data,
@@ -93,6 +98,7 @@ enum SVGPaints {
         var overrides = ""
         var replaceFill = false
         var tint: String?
+        var stop: SIMD4<Double>?
 
         init(name: String, attributes: [String: String]) {
             qualifiedName = name
@@ -257,21 +263,59 @@ enum SVGPaints {
             return style
         }
 
-        /// Apple interpolates premultiplied stops. With a transparent end
-        /// the other color stays constant across the fade. librsvg interpolates
-        /// straight colors, so give both stops that color in the raster copy.
-        func matchTransparentEnd(_ gradient: Node) -> Bool {
-            let stops = gradient.children.filter { $0.name == "stop" }
-            guard stops.count == 2 else { return false }
-            for i in stops.indices {
-                let opacity = properties(stops[i])["stop-opacity"] ?? stops[i].attributes["stop-opacity"]
-                guard let opacity, Double(opacity) == 0 else { continue }
-                let paint = properties(stops[1 - i])["stop-color"] ?? "black"
-                stops[i].overrides += ";stop-color:\(paint) !important"
-                stops[i].tint = stops[1 - i].tint
-                return true
+        /// Interpolate premultiplied stop colors. librsvg interpolates straight
+        /// RGB and alpha separately. Subdivide only where those curves diverge.
+        func premultiply(_ gradient: Node) -> Bool {
+            struct Stop {
+                var t, a: Double
+                var color: SIMD4<Double> // RGB and the gray for the tinted appearance
             }
-            return false
+            func fraction(_ text: String) -> Double? {
+                let v = text.hasSuffix("%") ? Double(text.dropLast()).map { $0 / 100 } : Double(text)
+                guard let v, v.isFinite else { return nil }
+                return min(1, max(0, v))
+            }
+            func read(_ node: Node) -> Stop? {
+                let p = properties(node)
+                guard let t = fraction(node.attributes["offset"] ?? "0"),
+                      let a = fraction(p["stop-opacity"] ?? node.attributes["stop-opacity"] ?? "1"),
+                      let rgb = node.stop ?? (p["stop-color"] == nil ? .zero : nil) else { return nil }
+                return Stop(t: t, a: a, color: rgb)
+            }
+            var children: [Node] = []
+            func insert(_ stop: Stop, name: String) {
+                let c = stop.color
+                let node = Node(name: name, attributes: ["offset": String(stop.t)])
+                node.overrides = ";stop-opacity:\(stop.a) !important;stop-color:\(rgb(c)) !important"
+                node.tint = rgb(SIMD4(repeating: c.w))
+                children.append(node)
+            }
+            func between(_ l: Stop, _ r: Stop, _ name: String) {
+                guard l.a != r.a, l.color != r.color, l.t < r.t else { return }
+                if l.a == 0 { insert(Stop(t: l.t, a: 0, color: r.color), name: name); return }
+                if r.a == 0 { insert(Stop(t: r.t, a: 0, color: l.color), name: name); return }
+                // Error is t(1-t) Δalpha Δcolor, maximal at the midpoint.
+                // Keep it below a quarter of one 8-bit level before rasterization.
+                let difference = (l.color - r.color) * (l.a - r.a)
+                guard max(difference.max(), -difference.min()) * 255 > 1 else { return }
+                let color = (l.color * l.a + r.color * r.a) / (l.a + r.a)
+                let m = Stop(t: (l.t + r.t) / 2, a: (l.a + r.a) / 2, color: color)
+                between(l, m, name)
+                insert(m, name: name)
+                between(m, r, name)
+            }
+            var last: Stop?
+            for node in gradient.children {
+                if node.name == "stop" {
+                    let stop = read(node)
+                    if let last, let stop { between(last, stop, node.qualifiedName) }
+                    last = stop
+                }
+                children.append(node)
+            }
+            guard children.count != gradient.children.count else { return false }
+            gradient.children = children
+            return true
         }
 
         func paint(_ value: String, color: String?) -> [Color] {
@@ -381,19 +425,32 @@ enum SVGPaints {
 
     // MARK: - Colors
 
-    /// SVG gradients tint in linear light at their stops. A red stop
-    /// fading to clear gives 65 halfway across the icon, versus 27 when
-    /// graying the final pixels. Neutral stops need no second raster.
-    private static func tintedStop(_ value: String) -> String? {
+    private static func rgb(_ c: SIMD4<Double>) -> String {
+        func byte(_ v: Double) -> Int { Int((v * 255).rounded()) }
+        return "rgb(\(byte(c.x)),\(byte(c.y)),\(byte(c.z)))"
+    }
+
+    /// SVG gradient stops tint in linear light before interpolation. For
+    /// sRGB stops actool limits the green channel near the gamut boundary.
+    /// The lower bound comes from the red and blue swatches in the 27.3
+    /// stops probe. The corresponding upper bound preserves neutral white.
+    private static func stopColor(_ value: String) -> SIMD4<Double>? {
         guard !value.contains("/"), !value.lowercased().hasPrefix("rgba"), !value.lowercased().hasPrefix("hsla"),
               let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
         let c = color.components.map(Float.init)
-        guard c[0] != c[1] || c[1] != c[2] else { return nil }
-        let weights: (Float, Float, Float) = color.colorSpaceID == 3 ? (0.229, 0.692, 0.079) : (0.2126, 0.7152, 0.0722)
-        let y = weights.0 * GlassRender.toLinear(c[0]) + weights.1 * GlassRender.toLinear(c[1])
-            + weights.2 * GlassRender.toLinear(c[2])
-        let byte = Int((GlassRender.toGamma(y) * 255).rounded())
-        return "rgb(\(byte),\(byte),\(byte))"
+        var r = GlassRender.toLinear(c[0]), g = GlassRender.toLinear(c[1]), b = GlassRender.toLinear(c[2])
+        if color.colorSpaceID == 3 {
+            let m = GlassRender.p3ToSRGB
+            let rgb = (m[0] * r + m[1] * g + m[2] * b, m[3] * r + m[4] * g + m[5] * b,
+                       m[6] * r + m[7] * g + m[8] * b)
+            (r, g, b) = rgb
+        } else {
+            let low = 0.0193 * r + 0.0326 * b
+            g = min(max(g, low), low + 0.9481)
+        }
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        func gamma(_ x: Float) -> Double { Double(GlassRender.toGamma(min(1, max(0, x)))) }
+        return SIMD4(gamma(r), gamma(g), gamma(b), gamma(y))
     }
 
     /// The rasterizer accepts color() without a slash alpha and interprets
