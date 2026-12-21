@@ -56,6 +56,11 @@ enum SVGPaints {
         let walk = Walk(ids: ids, sheet: StyleSheet(css))
         let light = walk.colors(root).allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
         var changes = false
+        for symbol in root.children where symbol.name == "symbol" {
+            // A top-level symbol draws in place even without a use.
+            symbol.qualifiedName = "g"
+            changes = true
+        }
         var needsMask = false
         func prepare(_ node: Node) {
             let paint = walk.properties(node)
@@ -63,6 +68,7 @@ enum SVGPaints {
             if !node.overrides.isEmpty { changes = true }
             if light && node.replaceFill { needsMask = true }
             node.children.forEach(prepare)
+            if node.name.hasSuffix("Gradient"), walk.matchTransparentEnd(node) { changes = true }
         }
         prepare(root)
         return Layer(light: light, raster: changes ? root.svg(mask: false) : data,
@@ -73,7 +79,7 @@ enum SVGPaints {
 
     final class Node {
         let name: String
-        let qualifiedName: String
+        var qualifiedName: String
         let attributes: [String: String]
         var children: [Node] = []
         var text = ""
@@ -214,6 +220,10 @@ enum SVGPaints {
         /// selector ordering. Leave geometry, opacity and line styles alone.
         func overrides(_ node: Node, paint: [String: String], hasCSS: Bool) -> String {
             if node.name == "a" || node.name == "switch" { return ";display:none !important" }
+            if node.name == "use", reference(node.attributes["href"] ?? node.attributes["xlink:href"])?.name == "svg" {
+                return ";display:none !important"
+            }
+            if node.name == "tspan" { return ";fill:inherit !important;stroke:inherit !important" }
             var style = ""
             for key in ["display", "visibility"] where node.attributes[key] != nil || paint[key] != nil {
                 style += key == "display" ? ";display:inline !important" : ";visibility:visible !important"
@@ -223,16 +233,37 @@ enum SVGPaints {
                 if stop && node.name != "stop" { continue }
                 let value = paint[key] ?? (stop ? "black" : "inherit")
                 let lower = value.lowercased()
-                var draw = value
-                if lower.hasPrefix("color("), let rgb = SVGPaints.rasterColor(lower) {
-                    draw = rgb
+                let draw: String
+                if lower.hasPrefix("color(") || lower.hasPrefix("hsl(") {
+                    draw = SVGPaints.rasterColor(lower) ?? value
                 } else if key == "fill", lower == "transparent" || lower == "rebeccapurple"
+                            || (lower.hasPrefix("#") && [5, 9].contains(lower.count))
                             || (lower.hasPrefix("url(") && reference(value) == nil) {
+                    // Unsupported fills draw black, even when the lightness
+                    // check accepts the color (e.g. #ffffff00).
                     draw = "black"
+                } else {
+                    draw = value
                 }
                 if hasCSS || draw != value { style += ";\(key):\(draw) !important" }
             }
             return style
+        }
+
+        /// Apple interpolates premultiplied stops. With a transparent end
+        /// the other color stays constant across the fade. librsvg interpolates
+        /// straight colors, so give both stops that color in the raster copy.
+        func matchTransparentEnd(_ gradient: Node) -> Bool {
+            let stops = gradient.children.filter { $0.name == "stop" }
+            guard stops.count == 2 else { return false }
+            for i in stops.indices {
+                let opacity = properties(stops[i])["stop-opacity"] ?? stops[i].attributes["stop-opacity"]
+                guard let opacity, Double(opacity) == 0 else { continue }
+                let paint = properties(stops[1 - i])["stop-color"] ?? "black"
+                stops[i].overrides += ";stop-color:\(paint) !important"
+                return true
+            }
+            return false
         }
 
         func paint(_ value: String, color: String?) -> [Color] {
@@ -342,24 +373,25 @@ enum SVGPaints {
 
     // MARK: - Colors
 
-    /// librsvg versions without color() support silently draw these paints black.
+    /// The rasterizer accepts color() without a slash alpha and interprets
+    /// the hue of hsl() as a byte. A hue of 120 draws (0, 255, 210).
     private static func rasterColor(_ value: String) -> String? {
-        guard let color = color(value), color.components.allSatisfy(\.isFinite) else { return nil }
+        if value.contains("/") { return value.hasPrefix("color(") ? "black" : nil }
+        guard let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
         let c = color.components.map(Float.init)
         var rgb = (c[0], c[1], c[2])
         if color.colorSpaceID == 3 { rgb = GlassRender.convert(rgb, GlassRender.p3ToSRGB) }
         let bytes = [rgb.0, rgb.1, rgb.2].map { Int((min(max($0, 0), 1) * 255).rounded()) }
-        let alpha = value.dropLast().split(separator: "/").dropFirst().first.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        } ?? "1"
-        return "rgba(\(bytes[0]),\(bytes[1]),\(bytes[2]),\(alpha))"
+        return "rgb(\(bytes[0]),\(bytes[1]),\(bytes[2]))"
     }
 
     /// A CSS color: `#rgb`, `#rrggbb` (with or without alpha), `rgb()`,
     /// `rgba()`, `hsl()`, `hsla()`, `color(display-p3 …)`, `color(srgb …)`
     /// and the CSS names but `rebeccapurple`. Alpha is left out, as actool leaves it out (black at
     /// opacity 0 still counts). nil for `transparent` and what isn't a color.
-    static func color(_ text: String) -> Color? {
+    static func color(_ text: String) -> Color? { color(text, byteHue: false) }
+
+    private static func color(_ text: String, byteHue: Bool) -> Color? {
         let text = text.trimmingCharacters(in: .whitespaces).lowercased()
         func rgb(_ r: Double, _ g: Double, _ b: Double, space: UInt8 = 1) -> Color {
             Color(colorSpaceID: space, components: [r, g, b].map { min(max($0, 0), 1) } + [1])
@@ -394,8 +426,9 @@ enum SVGPaints {
         case "hsl", "hsla":
             guard arguments.count >= 3, let h = Double(arguments[0].replacingOccurrences(of: "deg", with: "")),
                   let s = number(arguments[1]), let l = number(arguments[2]) else { return nil }
+            let degrees = byteHue ? min(max(h, 0), 255) * 360 / 255 : h
             func f(_ n: Double) -> Double {
-                let k = (n + h / 30).truncatingRemainder(dividingBy: 12)
+                let k = (n + degrees / 30).truncatingRemainder(dividingBy: 12)
                 return l - s * min(l, 1 - l) * max(-1, min(k - 3, 9 - k, 1))
             }
             return rgb(f(0), f(8), f(4))

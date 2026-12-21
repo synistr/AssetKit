@@ -91,6 +91,14 @@ struct SVGPaintsTests {
         (##"<rect width="16" height="16" fill="white"/><rect width="16" height="16" display="none"/>"##, [0, 0, 0]),
         (##"<rect width="16" height="16" fill="white"/><a href="#"><rect width="16" height="16"/></a>"##, [255, 255, 255]),
         (##"<rect width="16" height="16" fill="white"/><rect width="16" height="16" fill="transparent"/>"##, [0, 0, 0]),
+        (##"<rect width="16" height="16" fill="#ffff"/>"##, [0, 0, 0]),
+        (##"<rect width="16" height="16" fill="#ffffff00"/>"##, [0, 0, 0]),
+        (##"<rect width="16" height="16" fill="color(srgb 1 0 0 / 0.5)"/>"##, [0, 0, 0]),
+        (##"<rect width="16" height="16" fill="hsl(120,100%,50%)"/>"##, [0, 255, 210]),
+        (##"<rect width="16" height="16" fill="hsl(120deg 100% 85%)"/>"##, [179, 255, 242]),
+        (##"<rect width="16" height="16" fill="hsl(300,100%,50%)"/>"##, [255, 0, 0]),
+        (##"<symbol id="s"><rect width="16" height="16" fill="red"/></symbol>"##, [255, 0, 0]),
+        (##"<rect width="16" height="16" fill="white"/><defs><svg id="s"><rect width="16" height="16"/></svg></defs><use href="#s"/>"##, [255, 255, 255]),
     ])
     func flatPaint(body: String, apple: [Int]) throws {
         let data = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">\#(body)</svg>"#.utf8)
@@ -99,6 +107,23 @@ struct SVGPaintsTests {
         let actual = [Int(p.r), Int(p.g), Int(p.b)]
         #expect(p.a == 255)
         #expect(zip(actual, apple).allSatisfy { abs($0 - $1) <= 1 }, "\(actual)")
+    }
+
+    @Test("Fading to a transparent stop keeps the opaque stop's color")
+    func transparentStop() throws {
+        let data = Data(##"""
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+            <defs><linearGradient id="g">
+                <stop offset="0" stop-color="white"/><stop offset="1" stop-color="black" stop-opacity="0"/>
+            </linearGradient></defs>
+            <rect width="16" height="16" fill="url(#g)"/>
+        </svg>
+        """##.utf8)
+        let image = try IconComposerCompiler.loadSVG(data)
+        let p = image.pixels[8 * 16 + 8]
+        #expect(!image.lightShape)
+        #expect(p.r == 255 && p.g == 255 && p.b == 255)
+        #expect((110...130).contains(p.a))
     }
 
     @Test("An automatic dark fill paints a white outline's interior only in dark")
