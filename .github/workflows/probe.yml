@@ -26,14 +26,12 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Compare translated interior and boundary triangles
+      - name: Measure triangle area normalization on a uniform grid
         run: |
           xcodebuild -version
           mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/affine.m -o fit
-          for n in 2048-1024-1024 4096-2048-2048 4096-1024-1024 4096-2048-0 4096-0-2048 4096-32-32; do
-            ./fit out/affine/fit-$n.bin ${n//-/ }
-          done
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/inverse_area.m -o fit
+          ./fit out/affine/normalization.bin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
