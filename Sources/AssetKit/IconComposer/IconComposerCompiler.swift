@@ -254,7 +254,7 @@ public enum IconComposerCompiler {
             if case .solid(let color) = light, color.components.last == 0 { return light }
             return presetFill("system-dark")!
         }
-        if let fill = resolveFill(model.fills, appearance: appearance, background: true) { return fill }
+        if let fill = resolveFill(model.fills, appearance: appearance) { return fill }
         if appearance == .dark { return presetFill("system-dark")! }
         return specializedValue(model.fills, appearance: nil) == nil ? .solid(white) : presetFill("system-light")!
     }
@@ -363,18 +363,17 @@ public enum IconComposerCompiler {
 
     /// Resolves a fill for one appearance. "automatic" uses the unqualified
     /// fill (Alt1 dark stores the default white). No unqualified fill means
-    /// no overlay (IceCubes front dark). `automatic-gradient` is read for the
-    /// background only (actool 27.2 oracle); a layer's own automatic gradient
-    /// is not checked against actool and stays unfilled, as before.
-    static func resolveFill(
-        _ specializations: [[String: Any]], appearance: Appearance?, background: Bool = false
-    ) -> Fill? {
+    /// no overlay (IceCubes front dark). An `automatic-gradient` is a one-stop
+    /// gradient of its color, the background's (actool 27.2 oracle) as a
+    /// layer's (actool 27.3 probes: a Gradient-N facet of the color, light by
+    /// the color's lightness).
+    static func resolveFill(_ specializations: [[String: Any]], appearance: Appearance?) -> Fill? {
         guard let value = specializedValue(specializations, appearance: appearance, lightFallback: true)
         else { return nil }
         if let name = value as? String {
             if name == "automatic" {
                 guard appearance != nil else { return nil }
-                return resolveFill(specializations, appearance: nil, background: background)
+                return resolveFill(specializations, appearance: nil)
             }
             return presetFill(name)
         }
@@ -394,7 +393,7 @@ public enum IconComposerCompiler {
             }
             return Fill.gradient(top, bottom, axis)
         }
-        if background, let color = dict["automatic-gradient"] as? String {
+        if let color = dict["automatic-gradient"] as? String {
             return parseColor(color).map { Fill.automaticGradient($0) }
         }
         return nil

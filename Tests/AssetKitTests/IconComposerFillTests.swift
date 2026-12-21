@@ -655,10 +655,76 @@ struct IconComposerFillTests {
         let bare = try Self.model(fill: ["automatic-gradient": "srgb:0.12549,0.25098,0.37647,1.00000"])
         #expect(C.backgroundFill(bare, appearance: nil) == .automaticGradient(Self.navy))
         #expect(C.backgroundFill(bare, appearance: .dark) == C.presetFill("system-dark"))
+    }
 
-        // A layer's own automatic gradient is not read (no actool oracle for it).
-        let layer = try Self.model(fill: nil, layerFill: ["automatic-gradient": "srgb:0.12549,0.25098,0.37647,1.00000"])
-        #expect(C.resolveFill(layer.groups[0].layers[0].fills, appearance: nil) == nil)
+    /// The lag-* probes: a white circle filled with an automatic gradient,
+    /// compiled by actool 27.3 (background, layer's automatic gradient, the
+    /// dark layer's fill). It gives way by its color's lightness, with its
+    /// alpha, to whatever the light background is; a dark entry of its own
+    /// keeps it.
+    @Test("A layer's automatic gradient gives way in dark by its color", arguments: [
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "W"}}]"#, #"{"solid": "B"}"#),
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "O"}}]"#, #"{"automatic-gradient": "O"}"#),
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "G849"}}]"#, #"{"automatic-gradient": "G849"}"#),
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "G85"}}]"#, #"{"solid": "B"}"#),
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "display-p3:1.00000,1.00000,1.00000,0.50000"}}]"#,
+         #"{"solid": "display-p3:0.00000,0.00000,1.00000,0.50000"}"#),
+        (#"{"linear-gradient": ["B", "display-p3:1.00000,0.00000,0.00000,1.00000"]}"#,
+         #"[{"value": {"automatic-gradient": "W"}}]"#, #"{"linear-gradient": ["B", "display-p3:1.00000,0.00000,0.00000,1.00000"]}"#),
+        (#"{"automatic-gradient": "B"}"#, #"[{"value": {"automatic-gradient": "W"}}]"#, #"{"automatic-gradient": "B"}"#),
+        (#"{"solid": "B"}"#, #"[{"value": {"automatic-gradient": "W"}}, {"appearance": "dark", "value": {"automatic-gradient": "O"}}]"#,
+         #"{"automatic-gradient": "O"}"#),
+    ])
+    func layerAutomaticGradient(background: String, layer: String, dark: String) throws {
+        func value(_ text: String) throws -> Any {
+            try Self.json(text.replacingOccurrences(of: "\"B\"", with: "\"display-p3:0.00000,0.00000,1.00000,1.00000\""))
+        }
+        let specializations = try #require(try value(layer) as? [[String: Any]])
+        let m = try Self.layerModel(specializations, fill: try value(background))
+        let own = try #require(C.resolveFill(m.groups[0].layers[0].fills, appearance: nil))
+        guard case .automaticGradient = own else { Issue.record("not an automatic gradient: \(own)"); return }
+        let expected = try #require(C.resolveFill([["value": try value(dark)]], appearance: nil))
+        let darkFill = C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true)
+            ?? C.resolveFill(m.groups[0].layers[0].fills, appearance: .dark)
+        #expect(darkFill == expected)
+    }
+
+    /// lag-white and lag-white-on-gradient as actool 27.3 names the layer's
+    /// fill in light, dark and tinted: the automatic gradient is a Gradient-N
+    /// facet of one stop, numbered after the background's and system-dark.
+    @Test("A layer's automatic gradient is a one-stop gradient facet", arguments: [
+        (#"{"solid": "display-p3:0.00000,0.00000,1.00000,1.00000"}"#, ["light": "Gradient-2", "dark": "Color-2", "tinted": "Gradient-2"]),
+        (#"{"linear-gradient": ["display-p3:0.00000,0.00000,1.00000,1.00000", "display-p3:1.00000,0.00000,0.00000,1.00000"]}"#,
+         ["light": "Gradient-3", "dark": "Gradient-1", "tinted": "Gradient-3"]),
+    ])
+    func layerAutomaticGradientFacets(background: String, expected: [String: String]) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LayerAutoGradient-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/shape.svg"))
+        let icon: [String: Any] = [
+            "fill": try JSONSerialization.jsonObject(with: Data(background.utf8)),
+            "groups": [["layers": [["image-name": "shape.svg", "name": "shape",
+                                    "fill": ["automatic-gradient": "display-p3:1.00000,1.00000,1.00000,1.00000"]]],
+                        "shadow": ["kind": "neutral", "opacity": 0.5], "translucency": ["enabled": true, "value": 0.5]]],
+            "supported-platforms": ["squares": "shared"],
+        ]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        var fills: [String: String] = [:]
+        var stops: [String: [String]] = [:]
+        for rendition in result.renditions {
+            switch rendition.body {
+            case .iconGroup(let body):
+                let name = try #require(body.layers.first?.fillName)
+                fills[try #require(rendition.appearance).value] = String(name.dropFirst("AppIcon_Assets/".count))
+            case .namedGradient(let body): stops[String(rendition.name.dropFirst("AppIcon_Assets/".count))] = body.stopColorNames
+            default: break
+            }
+        }
+        #expect(fills == expected)
+        #expect(stops[try #require(expected["light"])]?.count == 1)
     }
 
     /// Fixtures/IconFill/AutomaticGradient.icon compiled for iphoneos: each
