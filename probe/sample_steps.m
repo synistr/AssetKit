@@ -11,7 +11,9 @@ int main(int argc,char **argv){
     if(!lib){puts(err.description.UTF8String);return 3;}
     id<MTLComputePipelineState> p=[d newComputePipelineStateWithFunction:[lib newFunctionWithName:@"sampleTest"] error:&err];
     if(!p){puts(err.description.UTF8String);return 4;}
-    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG16Float width:256 height:256 mipmapped:NO];
+    BOOL bytes=argc>3;
+    MTLPixelFormat format=bytes?MTLPixelFormatRGBA8Unorm:MTLPixelFormatRG16Float;
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:256 height:256 mipmapped:NO];
     desc.storageMode=MTLStorageModeShared;
     id<MTLTexture> tex=[d newTextureWithDescriptor:desc];
     if(!tex)return 5;
@@ -19,6 +21,12 @@ int main(int argc,char **argv){
     uint32_t seed=817;
     for(int i=0;i<256*256;i++){
         seed=1664525u*seed+1013904223u;
+        if(bytes){
+            uint8_t *pixel=(uint8_t*)samples+4*i;
+            pixel[0]=seed>>24;pixel[1]=i&255;
+            pixel[2]=seed>>16;pixel[3]=255;
+            continue;
+        }
         samples[i*2]=(float)(seed>>8)/16777216.f-.5f;
         samples[i*2+1]=((float)(seed&255)-128.f)/128.f*(1.f/1024.f);
     }

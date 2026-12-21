@@ -1,16 +1,44 @@
-# Independent Metal calibration. This workflow does not compile icons.
+# One-off: compiles the probe icons in probe/ with Apple's actool. Not part of any pull request.
 name: probe
 on:
   push:
-    branches: ["probe/icon-observe"]
-    paths: [".github/workflows/probe.yml"]
+    branches: ["probe/**"]
+    paths: [".github/workflows/probe.yml", "probe/make_probes*.py", "probe/colors.swift"]
 jobs:
   probe:
-    runs-on: macos-26
-    timeout-minutes: 10
+    runs-on: xcode-27
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Select Xcode 27.3 (27C47)
+        run: |
+          pick=$(for app in /Applications/Xcode*.app; do
+              plist="$app/Contents/version.plist"
+              [ -f "$plist" ] || continue
+              version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+              build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$plist")
+              real=$(cd "$app" && pwd -P)
+              [[ $real == *[Bb]eta* ]] && continue
+              [[ $build =~ ^[0-9]+[A-Z]5[0-9]{3}[a-z]$ ]] && continue
+              [[ "$build" == 27C47 ]] || continue
+              echo "$version $app"
+            done | sort -V | tail -1 | cut -d' ' -f2-)
+          [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Using $pick"
+      - name: Measure independent 32 by 32 swatches and gradient stops
+        run: |
+          xcodebuild -version
+          xcrun actool --version
+          python3 probe/make_probes27.py
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/observe_passes.m -o passes
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          ./passes "$PWD/out/probes" "$lib" > out/probes/record.txt || { tail -12 out/probes/record.txt | cut -c1-144; exit 1; }
+          grep -c '^output ' out/probes/record.txt
+          grep -E '^catalog |^texture' out/probes/record.txt | head -8 || true
+          python3 probe/make_probes27.py --compact
       - name: Measure Metal arithmetic
+        if: always()
         run: |
           xcodebuild -version
           mkdir -p out/precision
@@ -18,11 +46,14 @@ jobs:
             xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/$test.m -o measure
             ./measure out/precision/$test.bin
           done
+          mv out/precision/observe_roots.bin out/precision/roots.bin
+          mv out/precision/half_steps.bin out/precision/step.bin
       - name: Measure sampled half and float textures
         if: always()
         run: |
           xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/sample_steps.m -o samples
           ./samples out/precision/sample.bin probe/sample_steps.metal
+          ./samples out/precision/unorm.bin probe/sample_steps.metal bytes
       - name: Measure interpolation within triangles
         if: always()
         run: |
@@ -35,4 +66,9 @@ jobs:
         with:
           name: probes
           retention-days: 5
-          path: out/precision/*
+          path: |
+            out/probes/*.grid
+            out/probes/*.period
+            out/probes/*.stripe
+            out/probes/stops.txt
+            out/precision/*
