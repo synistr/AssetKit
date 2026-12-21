@@ -272,15 +272,11 @@ extension CSIWriter {
         }
         let ffc = Array(fill.data)
 
-        // 0x3fd / 0x3fe scale with the layer count. One layer is 28 and 20
-        // bytes, which is what IceCubes pins.
-        let groupSlots = concat(one, .init(repeating: 0, count: 20 * body.layers.count + 4))
-        let groupFlags = concat(one, .init(repeating: 0, count: 12 * body.layers.count + 4))
         let entries: [TVLEntry] = [
             .rawBytes(tag: 0x3f4, payload: Array(f4)),
             .rawBytes(tag: 0x3fc, payload: Array(ffc)),
-            .rawBytes(tag: 0x3fd, payload: groupSlots),
-            .rawBytes(tag: 0x3fe, payload: groupFlags),
+            .rawBytes(tag: 0x3fd, payload: zeroSlots(body.layers.count, size: 20)),
+            .rawBytes(tag: 0x3fe, payload: zeroSlots(body.layers.count, size: 12)),
             .rawBytes(tag: 0x3ec, payload: slicePair),
             .rawBytes(tag: 0x3ee, payload: one),
         ]
@@ -325,14 +321,11 @@ extension CSIWriter {
         }
         materials.writeLE(UInt32(0))
 
-        func zeroSlots(_ size: Int) -> [UInt8] {
-            w32(count) + [UInt8](repeating: 0, count: size * body.layers.count + 4)
-        }
         let entries: [TVLEntry] = [
             .rawBytes(tag: 0x3f4, payload: Array(layers.data)),
             .rawBytes(tag: 0x3fc, payload: Array(materials.data)),
-            .rawBytes(tag: 0x3fd, payload: zeroSlots(20)),
-            .rawBytes(tag: 0x3fe, payload: zeroSlots(12)),
+            .rawBytes(tag: 0x3fd, payload: zeroSlots(body.layers.count, size: 20)),
+            .rawBytes(tag: 0x3fe, payload: zeroSlots(body.layers.count, size: 12)),
             .rawBytes(tag: 0x3ec, payload: slicePair),
             .rawBytes(tag: 0x3ed, payload: lengthString("public.layeredimage")),
             .rawBytes(tag: 0x3ee, payload: one),
@@ -421,6 +414,10 @@ extension CSIWriter {
 
 // MARK: - Byte helpers (file scope: the CSIWriter extension and the
 // reference-pair builder share them)
+
+private func zeroSlots(_ count: Int, size: Int) -> [UInt8] {
+    w32(UInt32(count)) + [UInt8](repeating: 0, count: size * count + 4)
+}
 
 private func w32(_ value: UInt32) -> [UInt8] {
     withUnsafeBytes(of: value.littleEndian) { Array($0) }

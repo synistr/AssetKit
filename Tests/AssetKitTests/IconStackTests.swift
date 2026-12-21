@@ -24,6 +24,18 @@ struct IconStackTests {
     private let child = "000000000000000000000000000000000000000000000000" + "0000803f" + "10000000"
     private let group = "01000000" + "0000003f" + "03000000" + "0000003f" + "00000000"
 
+    @Test("Both slot tables of a two-layer icon group carry the layer count")
+    func twoLayerGroup() {
+        func layer(_ id: UInt16) -> IconGroupLayer {
+            IconGroupLayer(imageFacetName: "", imageIdentifier: id, positionX: 0, positionY: 0,
+                           width: 1024, height: 1024, blendMode: 0, opacity: 1, fillName: nil, hasLighting: false)
+        }
+        let body = IconGroupBody(layers: [layer(1), layer(2)], csiName: "IconGroup")
+        let csi = CSIWriter.iconGroup(name: "Probe/Group", body: body)
+        #expect(tvl(0x3fd, in: csi) == [2, 0, 0, 0] + [UInt8](repeating: 0, count: 44))
+        #expect(tvl(0x3fe, in: csi) == [2, 0, 0, 0] + [UInt8](repeating: 0, count: 28))
+    }
+
     @Test("One-group stack CSI matches Apple's bytes")
     func oneGroupCSI() {
         // Apple's identifiers: system-dark 11440 (0x2cb0), Group 50458 (0xc51a).
