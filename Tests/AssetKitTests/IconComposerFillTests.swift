@@ -323,6 +323,28 @@ struct IconComposerFillTests {
         #expect(C.automaticDarkFill(black, layer: black.groups[0].layers[0], lightShape: true) == nil)
     }
 
+    /// left-fill-and-specs and left-layer-fill-and-specs as actool 27.3
+    /// compiles them: with both a plain fill and fill-specializations, the
+    /// icon and a layer take the plain fill alone. The icon's blue is its
+    /// light background and its dark one is system-dark, not the dark entry's
+    /// green; the layer is orange in light and dark, not white.
+    @Test("A plain fill wins over fill-specializations")
+    func plainFillWins() throws {
+        let p3 = { (r: Double, g: Double, b: Double) in ["solid": String(format: "display-p3:%.5f,%.5f,%.5f,1.00000", r, g, b)] }
+        let m = try C.parseModel([
+            "fill": p3(0, 0, 1),
+            "fill-specializations": [["value": p3(1, 0, 0)], ["appearance": "dark", "value": p3(0, 1, 0)]],
+            "groups": [["layers": [["image-name": "circle.svg", "name": "circle", "fill": p3(1, 0.5, 0),
+                                    "fill-specializations": [["value": p3(1, 1, 1)]]]]]],
+        ])
+        #expect(C.backgroundFill(m, appearance: nil) == .solid(Self.blue))
+        #expect(C.backgroundFill(m, appearance: .dark) == C.presetFill("system-dark"))
+        let orange = C.Fill.solid(C.IconColor(colorSpaceID: 3, components: [1, 0.5, 0, 1]))
+        #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: nil) == orange)
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == nil)
+        #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: .dark) == orange)
+    }
+
     // MARK: - A layer's own fill-specializations (actool 27.3, Xcode 27C47)
 
     static func layerModel(_ specializations: [[String: Any]], image: String = "circle.svg", fill: Any? = nil) throws
