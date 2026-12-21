@@ -12,15 +12,18 @@ import FoundationXML
 /// `display="none"` or outside the canvas is not light; neither is 97 %
 /// white beside 3 % black. An SVG that paints no color is light.
 ///
-/// What counts, from the probes: each shape's fill (black unless set) and
-/// stroke, `<text>` included, outside `<defs>`; what a `<use>` shows, with
-/// the `<use>`'s own fill inherited; every stop of a gradient a shape paints
-/// with, through its `href` chain. Not counted: `<defs>` content nothing
-/// uses, unused gradients, a fill set on a group without shapes, `<image>`,
-/// pattern content, `transparent`, `currentColor` without a `color`, a
-/// `url()` to nothing without a fallback. Properties come from the `style`
-/// attribute, then the attribute, then the `<style>` sheet: actool takes a
-/// `fill="#fff"` over a class rule that says black.
+/// What counts, from the probes: the fill (black unless set) and stroke of
+/// each shape, `<text>` included, in the root `<svg>`, nested `<svg>`s, `<g>`s
+/// and top-level `<symbol>`s; a `<use>` of a shape, with the `<use>`'s own
+/// fill inherited; every stop of a gradient a shape paints with, through its
+/// `href` chain. Not counted: the content of `<defs>`, `<a>`, `<switch>`,
+/// `<clipPath>`, `<mask>`, `<pattern>` and `<marker>`, `<tspan>`s, a `<use>` of
+/// a `<symbol>`, unused gradients, a fill set on a group without shapes,
+/// `<image>`, `transparent`, `currentColor` without a `color`, unknown color
+/// names (`rebeccapurple` among them), a `url()` to nothing without a
+/// fallback. Properties come from the `style` attribute, then the attribute,
+/// then the `<style>` sheet (`StyleSheet`): actool takes a `fill="#fff"` over
+/// a class rule that says black, even an `!important` one.
 enum SVGPaints {
     typealias Color = IconComposerCompiler.IconColor
 
@@ -90,11 +93,11 @@ enum SVGPaints {
 
     // MARK: - Walk
 
-    private static let shapes: Set = ["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text",
-                                      "tspan", "textPath"]
-    /// Not walked: their content shows only through a reference, or never.
-    private static let skipped: Set = ["defs", "style", "linearGradient", "radialGradient", "image", "foreignObject",
-                                       "title", "desc", "metadata", "script"]
+    /// `text` paints its own fill; its `tspan`s don't count.
+    private static let shapes: Set = ["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text"]
+    /// The only elements walked into: not `a`, `switch`, `defs`, `clipPath`,
+    /// `mask`, `pattern` or `marker`.
+    private static let containers: Set = ["svg", "g", "symbol"]
 
     private struct Walk {
         let ids: [String: Node]
@@ -108,32 +111,32 @@ enum SVGPaints {
 
         func colors(_ root: Node) -> [Color] {
             var out: [Color] = []
-            var using: Set<ObjectIdentifier> = []
             func walk(_ node: Node, _ parent: Inherited) {
-                guard !skipped.contains(node.name) else { return }
-                var own = parent
-                let properties = properties(node)
-                func value(_ key: String, _ inherited: String?) -> String? {
-                    guard let value = properties[key] else { return inherited }
-                    return value == "inherit" ? inherited : value
-                }
-                own.fill = value("fill", parent.fill) ?? "black"
-                own.stroke = value("stroke", parent.stroke) ?? "none"
-                own.color = value("color", parent.color)
+                let own = inherit(node, parent)
                 if shapes.contains(node.name) {
-                    out += paint(own.fill, color: own.color)
-                    out += paint(own.stroke, color: own.color)
+                    out += paint(own.fill, color: own.color) + paint(own.stroke, color: own.color)
+                } else if node.name == "use" {
+                    // A `<use>` of a shape counts; of a `<symbol>` it doesn't.
+                    guard let target = reference(node.attributes["href"] ?? node.attributes["xlink:href"]),
+                          shapes.contains(target.name) else { return }
+                    let shown = inherit(target, own)
+                    out += paint(shown.fill, color: shown.color) + paint(shown.stroke, color: shown.color)
+                } else if containers.contains(node.name) {
+                    for child in node.children { walk(child, own) }
                 }
-                if node.name == "use", let target = reference(node.attributes["href"] ?? node.attributes["xlink:href"]),
-                   !using.contains(ObjectIdentifier(target)) {
-                    using.insert(ObjectIdentifier(target))
-                    walk(target, own)
-                    using.remove(ObjectIdentifier(target))
-                }
-                for child in node.children { walk(child, own) }
             }
             walk(root, Inherited())
             return out
+        }
+
+        func inherit(_ node: Node, _ parent: Inherited) -> Inherited {
+            let properties = properties(node)
+            func value(_ key: String, _ inherited: String?) -> String? {
+                guard let value = properties[key] else { return inherited }
+                return value == "inherit" ? inherited : value
+            }
+            return Inherited(fill: value("fill", parent.fill) ?? "black", stroke: value("stroke", parent.stroke) ?? "none",
+                             color: value("color", parent.color))
         }
 
         /// The element "#id" (or "url(#id)") names.
@@ -189,20 +192,20 @@ enum SVGPaints {
 
     // MARK: - Style sheet
 
-    /// The rules of the SVG's `<style>` elements with simple selectors (`rect`,
-    /// `.a`, `#r`, `rect.a`, lists of them), in CSS order: specificity, then
-    /// document order. Rules with other selectors are left out.
+    /// The rules of the SVG's `<style>` elements, as actool 27.3 reads them
+    /// (probes): a selector is one tag, `.class` or `#id`; a descendant
+    /// selector counts by its last part, whatever the parts before it match
+    /// (`h .a` is `.a`). Lists work. Compounds (`rect.a`, `.a.b`), `*`, `>`,
+    /// attribute selectors and pseudo-classes are left out. Unlike CSS, a tag
+    /// rule wins over an id rule, which wins over a class rule; of class rules
+    /// the one for the class written last in the `class` attribute wins, and
+    /// of rules for one selector the later.
     struct StyleSheet {
-        struct Rule {
-            var tag: Substring?
-            var classes: [Substring]
-            var id: Substring?
-            var specificity: Int
-            var order: Int
-            var declarations: [String: String]
+        enum Selector: Equatable {
+            case className(Substring), id(Substring), tag(Substring)
         }
 
-        var rules: [Rule] = []
+        var rules: [(selector: Selector, declarations: [String: String])] = []
 
         init(_ text: String) {
             var css = text
@@ -210,46 +213,26 @@ enum SVGPaints {
                 let close = css.range(of: "*/", range: open.upperBound..<css.endIndex)
                 css.removeSubrange(open.lowerBound..<(close?.upperBound ?? css.endIndex))
             }
-            var order = 0
             for block in css.split(separator: "}") {
                 let parts = block.split(separator: "{", maxSplits: 1)
                 guard parts.count == 2 else { continue }
                 let declarations = Self.declarations(String(parts[1]))
                 for selector in parts[0].split(separator: ",") {
-                    let selector = selector.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard let rule = Self.rule(selector, declarations, order) else { continue }
-                    rules.append(rule)
-                    order += 1
+                    guard let selector = Self.selector(selector) else { continue }
+                    rules.append((selector, declarations))
                 }
             }
-            rules.sort { ($0.specificity, $0.order) < ($1.specificity, $1.order) }
         }
 
-        private static func rule(_ selector: String, _ declarations: [String: String], _ order: Int) -> Rule? {
-            guard !selector.isEmpty, selector.allSatisfy({ $0.isLetter || $0.isNumber || "-_.#*".contains($0) })
-            else { return nil }
-            var rule = Rule(tag: nil, classes: [], id: nil, specificity: 0, order: order, declarations: declarations)
-            var rest = Substring(selector)
-            let tag = rest.prefix { $0 != "." && $0 != "#" }
-            if !tag.isEmpty, tag != "*" {
-                rule.tag = tag
-                rule.specificity += 1
+        private static func selector(_ text: Substring) -> Selector? {
+            guard text.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || "-_.#".contains($0) }),
+                  let last = text.split(whereSeparator: \.isWhitespace).last else { return nil }
+            let name = last.dropFirst()
+            switch last.first {
+            case ".": return name.isEmpty || name.contains(where: { ".#".contains($0) }) ? nil : .className(name)
+            case "#": return name.isEmpty || name.contains(where: { ".#".contains($0) }) ? nil : .id(name)
+            default: return last.contains(where: { ".#".contains($0) }) ? nil : .tag(last)
             }
-            rest = rest.dropFirst(tag.count)
-            while let kind = rest.first {
-                rest = rest.dropFirst()
-                let name = rest.prefix { $0 != "." && $0 != "#" }
-                guard !name.isEmpty else { return nil }
-                rest = rest.dropFirst(name.count)
-                if kind == "." {
-                    rule.classes.append(name)
-                    rule.specificity += 100
-                } else {
-                    rule.id = name
-                    rule.specificity += 10000
-                }
-            }
-            return rule
         }
 
         static func declarations(_ text: String) -> [String: String] {
@@ -267,12 +250,11 @@ enum SVGPaints {
 
         func declarations(for node: Node) -> [String: String] {
             var out: [String: String] = [:]
-            let classes = node.classes
-            for rule in rules {
-                if let tag = rule.tag, tag != node.name { continue }
-                if let id = rule.id, node.attributes["id"] != String(id) { continue }
-                if !rule.classes.allSatisfy(classes.contains) { continue }
-                out.merge(rule.declarations) { $1 }
+            var selectors = node.classes.map(Selector.className)
+            if let id = node.attributes["id"] { selectors.append(.id(Substring(id))) }
+            selectors.append(.tag(Substring(node.name)))
+            for selector in selectors {
+                for rule in rules where rule.selector == selector { out.merge(rule.declarations) { $1 } }
             }
             return out
         }
@@ -282,7 +264,7 @@ enum SVGPaints {
 
     /// A CSS color: `#rgb`, `#rrggbb` (with or without alpha), `rgb()`,
     /// `rgba()`, `hsl()`, `hsla()`, `color(display-p3 …)`, `color(srgb …)`
-    /// and the CSS names. Alpha is left out, as actool leaves it out (black at
+    /// and the CSS names but `rebeccapurple`. Alpha is left out, as actool leaves it out (black at
     /// opacity 0 still counts). nil for `transparent` and what isn't a color.
     static func color(_ text: String) -> Color? {
         let text = text.trimmingCharacters(in: .whitespaces).lowercased()
@@ -337,7 +319,7 @@ enum SVGPaints {
         }
     }
 
-    /// The CSS named colors.
+    /// The CSS named colors, but `rebeccapurple`, which actool 27.3 doesn't know.
     static let namedColors: [String: String] = {
         let table = """
         aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc
@@ -361,7 +343,7 @@ enum SVGPaints {
         moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23
         orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee
         palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd
-        powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1
+        powderblue b0e0e6 purple 800080 red ff0000 rosybrown bc8f8f royalblue 4169e1
         saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d
         silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa
         springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347

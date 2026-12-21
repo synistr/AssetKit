@@ -51,6 +51,8 @@ struct SVGPaintsTests {
         #expect(SVGPaints.color("#ffffff00") == srgb(1))
         #expect(SVGPaints.color("transparent") == nil)
         #expect(SVGPaints.color("bogus") == nil)
+        // Not a color for actool 27.3
+        #expect(SVGPaints.color("rebeccapurple") == nil)
     }
 
     /// Fixtures/IconFill/LightShapes.icon (unfilled SVG squares on blue:
@@ -235,5 +237,51 @@ struct SVGPaintsTests {
         Row("svg-use-inherits-white", ##"<defs><rect id="d" x="212" y="212" width="600" height="600"/></defs><use href="#d" fill="#ffffff"/>"##, light: true),
         Row("svg-use-white-only", ##"<defs><rect id="w" x="212" y="212" width="600" height="600" fill="#ffffff"/></defs><use href="#w"/>"##, light: true),
         Row("svg-use-xlink-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><rect id="d" x="312" y="312" width="400" height="400" fill="#000000"/></defs><use xlink:href="#d"/>"##, light: false),
+        Row("color-rebeccapurple", ##"<rect x="212" y="212" width="600" height="600" fill="rebeccapurple"/>"##, light: true),
+        Row("color-root-current-white", ##"<rect x="212" y="212" width="600" height="600" fill="currentColor"/>"##, root: ##"color="#ffffff""##, light: true),
+        Row("color-srgb-white", ##"<rect x="212" y="212" width="600" height="600" fill="color(srgb 1 1 1)"/>"##, light: true),
+        Row("color-unknown", ##"<rect x="212" y="212" width="600" height="600" fill="notacolor"/>"##, light: true),
+        Row("css-attribute-white", ##"<style>[id=r]{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" id="r"/>"##, light: false),
+        Row("css-child-black", ##"<style>.a{fill:#ffffff} g>.a{fill:#000000}</style><g><rect x="212" y="212" width="600" height="600" class="a"/></g>"##, light: true),
+        Row("css-class-over-tag-later", ##"<style>.a{fill:#000000} rect{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: true),
+        Row("css-descendant-black", ##"<style>.a{fill:#ffffff} g .a{fill:#000000}</style><g><rect x="212" y="212" width="600" height="600" class="a"/></g>"##, light: false),
+        Row("css-group-class-white", ##"<style>.a{fill:#ffffff}</style><g class="a"><rect x="212" y="212" width="600" height="600" /></g>"##, light: true),
+        Row("css-id-over-class", ##"<style>#r{fill:#ffffff} .a{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a" id="r"/>"##, light: true),
+        Row("css-important-black", ##"<style>.a{fill:#000000 !important}</style><rect x="212" y="212" width="600" height="600" class="a" fill="#ffffff"/>"##, light: true),
+        Row("css-in-defs-white", ##"<defs><style>.cls-1{fill:#fff;}</style></defs><rect x="212" y="212" width="600" height="600" class="cls-1"/>"##, light: true),
+        Row("css-order-later-black", ##"<style>.a{fill:#ffffff} .a{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: false),
+        Row("css-order-later-white", ##"<style>.a{fill:#000000} .a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: true),
+        Row("css-pseudo-white", ##"<style>rect:first-child{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" />"##, light: false),
+        Row("css-tag-before-class", ##"<style>rect{fill:#000000} .a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: false),
+        Row("css-two-classes-white", ##"<style>.a.b{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a b"/>"##, light: false),
+        Row("css-universal-white", ##"<style>*{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" />"##, light: false),
+        Row("svg-anchor-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><a href="#"><rect x="312" y="312" width="400" height="400"/></a>"##, light: true),
+        Row("svg-clip-outside-defs-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><clipPath id="c"><rect width="5" height="5" fill="#000000"/></clipPath>"##, light: true),
+        Row("svg-href-own-black-ref-white", ##"<defs><linearGradient id="a"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff"/></linearGradient><linearGradient id="b" href="#a"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#b)"/>"##, light: false),
+        Row("svg-marker-black", ##"<defs><marker id="m"><path d="M0 0L5 5" fill="#000000"/></marker></defs><path d="M212 212L812 812" stroke="#ffffff" stroke-width="40" fill="none" marker-end="url(#m)"/>"##, light: true),
+        Row("svg-mask-outside-defs-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><mask id="m"><rect width="5" height="5" fill="#000000"/></mask>"##, light: true),
+        Row("svg-nested-svg-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><svg x="0" y="0" width="10" height="10"><rect width="5" height="5"/></svg>"##, light: false),
+        Row("svg-pattern-outside-defs-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><pattern id="p" width="10" height="10"><rect width="5" height="5" fill="#000000"/></pattern>"##, light: true),
+        Row("svg-stroke-only-white", ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#ffffff" stroke-width="40"/>"##, light: true),
+        Row("svg-text-black-tspan-white", ##"<text x="212" y="600" font-size="400" fill="#000000"><tspan fill="#ffffff">A</tspan></text>"##, light: false),
+        Row("svg-xlink-href-black", ##"<defs><linearGradient id="a"><stop offset="0" stop-color="#000000"/></linearGradient><linearGradient id="b" xlink:href="#a"/></defs><rect x="212" y="212" width="600" height="600" fill="url(#b)"/>"##, light: false),
+        Row("css-class-before-id", ##"<style>.a{fill:#ffffff} #r{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a" id="r"/>"##, light: false),
+        Row("css-classes-attr-order", ##"<style>.a{fill:#ffffff} .b{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="b a"/>"##, light: true),
+        Row("css-classes-rule-order", ##"<style>.b{fill:#000000} .a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a b"/>"##, light: false),
+        Row("css-descendant-tag", ##"<style>g rect{fill:#ffffff}</style><g><rect x="212" y="212" width="600" height="600" /></g>"##, light: true),
+        Row("css-descendant-unmatched", ##"<style>.a{fill:#ffffff} h .a{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: false),
+        Row("css-id-before-tag", ##"<style>#r{fill:#000000} rect{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" id="r"/>"##, light: true),
+        Row("css-list", ##"<style>.b, .a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: true),
+        Row("css-stop-class-black", ##"<style>.k{stop-color:#000000}</style><defs><linearGradient id="g"><stop offset="0" stop-color="#ffffff" class="k"/></linearGradient></defs><rect x="212" y="212" width="600" height="600" fill="url(#g)"/>"##, light: true),
+        Row("css-stroke-class-black", ##"<style>.s{stroke:#000000}</style><rect x="212" y="212" width="600" height="600" fill="#ffffff" class="s"/>"##, light: false),
+        Row("css-tag-before-id", ##"<style>rect{fill:#000000} #r{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" id="r"/>"##, light: false),
+        Row("css-tag-class", ##"<style>rect.a{fill:#ffffff}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: false),
+        Row("css-two-sheets-later-black", ##"<style>.a{fill:#ffffff}</style><style>.a{fill:#000000}</style><rect x="212" y="212" width="600" height="600" class="a"/>"##, light: false),
+        Row("svg-g-display-none-in-a", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><a><g><rect width="5" height="5"/></g></a>"##, light: true),
+        Row("svg-switch-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><switch><rect x="312" y="312" width="400" height="400"/></switch>"##, light: true),
+        Row("svg-symbol-in-defs-black", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><symbol id="s"><rect width="5" height="5"/></symbol></defs>"##, light: true),
+        Row("svg-tspan-black", ##"<text x="212" y="600" font-size="400" fill="#ffffff"><tspan fill="#000000">A</tspan></text>"##, light: true),
+        Row("svg-use-in-a", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><rect id="d" width="5" height="5"/></defs><a><use href="#d"/></a>"##, light: true),
+        Row("svg-use-of-symbol-in-defs", ##"<rect x="212" y="212" width="600" height="600" fill="#ffffff"/><defs><symbol id="s"><rect width="5" height="5"/></symbol></defs><use href="#s"/>"##, light: true),
     ]
 }
