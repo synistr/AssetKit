@@ -472,6 +472,8 @@ public enum IconComposerCompiler {
         var width: Int
         var height: Int
         var pixels: [Pixel]
+        /// An SVG whose colors are all light (`SVGPaints`); a bitmap never is.
+        var lightShape = false
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -543,7 +545,9 @@ public enum IconComposerCompiler {
                         let (w, h) = svgPixelSize(data)
                         let png = try RsvgConvertRasterizer()
                             .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                        images[imageName] = try decodePNG(png)
+                        var image = try decodePNG(png)
+                        image.lightShape = SVGPaints.isLight(data)
+                        images[imageName] = image
                     } else {
                         images[imageName] = try decodePNG(data)
                     }
@@ -688,7 +692,7 @@ public enum IconComposerCompiler {
                     let rect = placedRect(image: image, layer: layer, group: group)
                     var name = fillName(layer, appearance)
                     if appearance == .dark, let inherited = automaticDarkFill(
-                        model, layer: layer, lightShape: GlassRender.lightShape(image)) {
+                        model, layer: layer, lightShape: image.lightShape) {
                         name = namedFillSlot(inherited)
                     }
                     return IconGroupLayer(

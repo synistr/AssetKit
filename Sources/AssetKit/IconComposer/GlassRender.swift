@@ -268,19 +268,6 @@ enum GlassRender {
         return g
     }
 
-    /// Opaque pixels are light when Rec.709 luma exceeds 0.8. Alt2 Path.svg
-    /// is #e3d9fa; saturated brand colors stay below this.
-    static func lightShape(_ image: IconComposerCompiler.LoadedImage) -> Bool {
-        var sum: Float = 0
-        var n = 0
-        for p in image.pixels where p.a > 16 {
-            let r = Float(p.r) / 255, g = Float(p.g) / 255, b = Float(p.b) / 255
-            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
-            n += 1
-        }
-        return n > 0 && sum / Float(n) > 0.8
-    }
-
     /// Signed distance (px, positive inside) of alpha >= 0.5, and the outward unit normal.
     static func sdf(_ alpha: [Float]) -> (d: [Float], nx: [Float], ny: [Float]) {
         let inside = alpha.map { $0 >= 0.5 }
@@ -527,7 +514,7 @@ enum GlassRender {
                 var placed = place(image, size: (pw, ph), origin: (ox, oy))
                 var fill = C.resolveFill(layer.fills, appearance: appearance)
                 if appearance == .dark,
-                   let inherited = C.automaticDarkFill(model, layer: layer, lightShape: lightShape(image)) {
+                   let inherited = C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) {
                     fill = inherited
                     let peak = placed.a.max() ?? 0
                     if peak > 0.05 {
