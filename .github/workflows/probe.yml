@@ -26,36 +26,24 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Compare local rendering functions and shaders with Xcode 27C47
+      - name: Measure interpolation weights at a single clip edge
         run: |
           xcodebuild -version
           mkdir -p out/affine
-          python3 probe/render_fingerprints.py out/render.gz
-      - name: Check different allocations, transforms and rounding on the same GPU
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/clip_weight.m -o weights
+          ./weights out/affine/weight.bin
+      - name: Compare vector layers and lighting using shared textures
         if: always()
         run: |
-          mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/align.m -o align
-          ./align out/affine/samples.bin
-      - name: Measure the diagonal segment separately
-        if: always()
-        run: |
-          mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/segment.m -o segment
-          ./segment out/affine/segment.bin
-      - name: Check background-dependent highlights and unmeasured shapes
-        if: always()
-        run: |
-          python3 probe/make_probes53.py
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          python3 probe/make_probes54.py "$lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: probes
           retention-days: 5
           path: |
-            out/render.gz
-            out/affine/*
-            out/test-*/*.car
-            out/test-*/operations.txt
-            out/verify-*/*.car
-            out/verify-*/operations.txt
+            out/affine/weight.bin
+            out/heaps/*/notes.txt
+            out/heaps/*/stage-*.raw
