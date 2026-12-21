@@ -36,13 +36,20 @@ jobs:
               if [ -f "$file" ]; then shasum -a 256 "$file"; fi
             done
           done
-          python3 probe/make_probes20.py probes20
-          python3 probe/stages.py probes20
+          mkdir out
+          sw_vers
+          uname -m
+          xcrun clang -O2 probe/observe_vimage.c -framework Accelerate -o measure
+          ./measure
+          python3 probe/observe_stages.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: probes
           path: |
-            out/*/actool.log
+            out/*.u16
+            out/*.u8
+            out/*/operations.txt
+            out/*/export.png
             out/*/Assets.car
             out/*/stage*.png
