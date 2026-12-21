@@ -26,40 +26,24 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Measure individual draws of synthetic shapes
+      - name: Compare controlled swatches and build separate validation icons
         run: |
           xcodebuild -version
           xcrun actool --version
+          python3 probe/observe_cases.py
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/observe_passes.m -o passes
           lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
-          for name in IconRendering RenderBox; do
-            for file in "$lib/$name.framework/$name" "$lib/$name.framework/Resources/default.metallib"; do
-              if [ -f "$file" ]; then shasum -a 256 "$file"; fi
-            done
-          done
-          mkdir out
-          sw_vers
-          uname -m
-          xcrun clang -fobjc-arc -O2 -framework Foundation -framework CoreGraphics probe/observe_primitives.m -o draw
-          mkdir -p out/toolchain
-          PROBE_RENDERBOX="$lib/RenderBox.framework/RenderBox" ./draw "$PWD/out/toolchain" 14 1 1 24 30
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/measure_triangles.m -o inspect
-          ./inspect "$PWD/out" "$PWD/probe/measure_triangles.metal"
-      - name: Measure float operations on synthetic vectors
-        if: always()
-        run: |
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/observe_arithmetic.m -o arithmetic
-          ./arithmetic "$PWD/out"
-      - name: Measure interpolated coordinates
-        if: always()
-        run: |
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/observe_interpolation.m -o measure
-          ./measure "$PWD/out" "$PWD/probe/observe_interpolation.metal"
+          ./passes "$PWD/out/probes" "$lib" > out/probes/record.txt || { tail -12 out/probes/record.txt | cut -c1-144; exit 1; }
+          grep -c '^output ' out/probes/record.txt
+          grep -E '^catalog |^texture' out/probes/record.txt | head -8 || true
+          python3 probe/observe_cases.py --compact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: probes
           path: |
-            out/differences.i8
-            out/interp*.f32
-            out/*/rb*.raw
-            out/plane*.f32
+            out/probes/*.grid
+            out/probes/*.period
+            out/probes/*.raw
+            out/probes/record.txt
+            out/holdout/*/Assets.car
