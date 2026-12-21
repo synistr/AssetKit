@@ -55,7 +55,6 @@ struct IconComposerFillTests {
     func plainLayerFill() throws {
         let half = ["solid": "display-p3:0.90000,0.10000,0.10000,0.50000"]
         let withFill = try Self.model(fill: half, layerFill: Self.ringGradient)
-        #expect(withFill.groups[0].layers[0].plainFill)
         #expect(C.resolveFill(withFill.groups[0].layers[0].fills, appearance: nil) != nil)
         #expect(C.automaticDarkFill(withFill, layer: withFill.groups[0].layers[0], lightShape: true) == .solid(Self.red))
         let without = try Self.model(fill: half)
@@ -322,6 +321,110 @@ struct IconComposerFillTests {
         // Black: none, the layer stays white
         let black = try Self.model(fill: ["solid": "display-p3:0.00000,0.00000,0.00000,1.00000"], layerFill: Self.whiteFill)
         #expect(C.automaticDarkFill(black, layer: black.groups[0].layers[0], lightShape: true) == nil)
+    }
+
+    // MARK: - A layer's own fill-specializations (actool 27.3, Xcode 27C47)
+
+    static func layerModel(_ specializations: [[String: Any]], image: String = "circle.svg", fill: Any? = nil) throws
+        -> C.IconModel {
+        try C.parseModel([
+            "fill": fill ?? Self.blueFill,
+            "groups": [["layers": [["image-name": image, "name": "circle", "fill-specializations": specializations]]]],
+        ])
+    }
+
+    static func p3Fill(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> [String: Any] {
+        ["solid": String(format: "display-p3:%.5f,%.5f,%.5f,%.5f", r, g, b, a)]
+    }
+
+    /// JSON with "W", "O", "G849" and "G85" for opaque Display P3 white,
+    /// orange and gray 0.849 and 0.85.
+    static func json(_ text: String) throws -> Any {
+        var text = text
+        for (key, value) in [("W", "1.00000,1.00000,1.00000"), ("O", "1.00000,0.50000,0.00000"),
+                             ("G849", "0.84900,0.84900,0.84900"), ("G85", "0.85000,0.85000,0.85000")] {
+            text = text.replacingOccurrences(of: "\"\(key)\"", with: "\"display-p3:\(value),1.00000\"")
+        }
+        return try JSONSerialization.jsonObject(with: Data(text.utf8))
+    }
+
+    /// A white circle with these fill-specializations on blue, compiled by
+    /// actool 27.3: the dark layer has the blue (true) or a fill of its own.
+    /// The rule is a plain fill's: no dark entry of its own ("automatic"
+    /// doesn't count), and a light default entry.
+    @Test("A layer's own fill-specializations give way in dark as a plain fill", arguments: [
+        (#"[{"value": {"solid": "W"}}]"#, true),
+        (#"[{"value": {"solid": "G849"}}]"#, false),
+        (#"[{"value": {"solid": "G85"}}]"#, true),
+        (#"[{"value": {"solid": "display-p3:1.00000,0.68000,0.68000,1.00000"}}]"#, false),
+        (#"[{"value": {"solid": "display-p3:1.00000,0.70000,0.70000,1.00000"}}]"#, true),
+        (#"[{"value": {"solid": "srgb:0.84900,0.84900,0.84900,1.00000"}}]"#, false),
+        (#"[{"value": {"solid": "srgb:0.85000,0.85000,0.85000,1.00000"}}]"#, true),
+        (#"[{"value": {"linear-gradient": ["W", "G849"]}}]"#, false),
+        (#"[{"value": {"linear-gradient": ["G85", "G85"]}}]"#, true),
+        (#"[{"value": {"solid": "O"}}]"#, false),
+        (#"[{"value": "system-light"}]"#, true),
+        // A dark entry of "automatic" is none; a tinted one doesn't count
+        (#"[{"value": {"solid": "W"}}, {"appearance": "dark", "value": "automatic"}]"#, true),
+        (#"[{"value": {"solid": "G849"}}, {"appearance": "dark", "value": "automatic"}]"#, false),
+        (#"[{"value": {"solid": "W"}}, {"appearance": "tinted", "value": {"solid": "W"}}]"#, true),
+        (#"[{"value": {"solid": "W"}}, {"appearance": "tinted", "value": {"solid": "O"}}]"#, true),
+        // A dark entry of its own is kept, whatever it is
+        (#"[{"value": {"solid": "W"}}, {"appearance": "dark", "value": {"solid": "W"}}]"#, false),
+        (#"[{"value": {"solid": "W"}}, {"appearance": "dark", "value": {"solid": "O"}}]"#, false),
+        (#"[{"value": {"solid": "W"}}, {"appearance": "dark", "value": {"solid": "display-p3:0.00000,0.00000,0.00000,0.00000"}}]"#, false),
+        (#"[{"value": {"solid": "O"}}, {"appearance": "dark", "value": {"solid": "W"}}]"#, false),
+        (#"[{"appearance": "dark", "value": {"solid": "W"}}]"#, false),
+    ])
+    func layerSpecializations(specializations: String, taken: Bool) throws {
+        let m = try Self.layerModel(try #require(Self.json(specializations) as? [[String: Any]]))
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
+    @Test("Without a fill read from them, a layer's fill-specializations go by the shape")
+    func layerSpecializationsWithoutFill() throws {
+        // [] and "automatic" are no fill: the white SVG circle takes the blue, a black one doesn't (actool 27.3)
+        for specializations: [[String: Any]] in [[], [["value": "automatic"]]] {
+            let m = try Self.layerModel(specializations)
+            #expect(C.resolveFill(m.groups[0].layers[0].fills, appearance: nil) == nil)
+            #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == .solid(Self.blue))
+            #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: false) == nil)
+        }
+    }
+
+    @Test("A layer's own fill-specializations go by the fill, not the shape or image kind")
+    func layerSpecializationsShape() throws {
+        // A black circle with a white entry takes the blue; so does a white PNG, but not with a gray 0.849 entry
+        let white = try Self.layerModel([["value": Self.p3Fill(1, 1, 1)]])
+        #expect(C.automaticDarkFill(white, layer: white.groups[0].layers[0], lightShape: false) == .solid(Self.blue))
+        let png = try Self.layerModel([["value": Self.p3Fill(1, 1, 1)]], image: "circle.png")
+        #expect(C.automaticDarkFill(png, layer: png.groups[0].layers[0], lightShape: false) == .solid(Self.blue))
+        let gray = try Self.layerModel([["value": Self.p3Fill(0.849, 0.849, 0.849)]], image: "circle.png")
+        #expect(C.automaticDarkFill(gray, layer: gray.groups[0].layers[0], lightShape: false) == nil)
+    }
+
+    @Test("A layer's own fill-specializations take the light background, whatever that is")
+    func layerSpecializationsBackgrounds() throws {
+        let white: [[String: Any]] = [["value": Self.p3Fill(1, 1, 1)]]
+        // No fill in the icon: the white of the light background
+        let none = try C.parseModel([
+            "groups": [["layers": [["image-name": "circle.svg", "name": "circle", "fill-specializations": white]]]]])
+        #expect(C.automaticDarkFill(none, layer: none.groups[0].layers[0], lightShape: true) == .solid(C.white))
+        // A gradient: that gradient
+        let gradient = try Self.layerModel(white, fill: ["linear-gradient": [
+            "display-p3:0.00000,0.00000,1.00000,1.00000", "display-p3:1.00000,0.00000,0.00000,1.00000"]])
+        #expect(C.automaticDarkFill(gradient, layer: gradient.groups[0].layers[0], lightShape: true)
+            == .gradient(Self.blue, Self.plainRed))
+        // Half-transparent red: the red, opaque
+        let halfRed = try Self.layerModel(white, fill: Self.p3Fill(0.9, 0.1, 0.1, 0.5))
+        #expect(C.automaticDarkFill(halfRed, layer: halfRed.groups[0].layers[0], lightShape: true) == .solid(Self.red))
+        // Black, or an icon with a dark fill of its own: none
+        let black = try Self.layerModel(white, fill: Self.p3Fill(0, 0, 0))
+        #expect(C.automaticDarkFill(black, layer: black.groups[0].layers[0], lightShape: true) == nil)
+        let own = try C.parseModel([
+            "fill-specializations": [["value": Self.blueFill], ["appearance": "dark", "value": Self.redFill]],
+            "groups": [["layers": [["image-name": "circle.svg", "name": "circle", "fill-specializations": white]]]]])
+        #expect(C.automaticDarkFill(own, layer: own.groups[0].layers[0], lightShape: true) == nil)
     }
 
     // MARK: - Color spaces (actool 27.3, Xcode 27C47)
