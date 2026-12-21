@@ -30,8 +30,8 @@ jobs:
         run: |
           xcodebuild -version
           xcrun actool --version
-          python3 probe/make_probes17.py probes17
-          for icon in probes17/*.icon; do
+          python3 probe/make_probes18.py probes18
+          for icon in probes18/*.icon; do
             name=$(basename "$icon" .icon)
             mkdir -p "out/$name"
             xcrun actool "$icon" --compile "out/$name" --app-icon "$name" --platform iphoneos \
@@ -39,12 +39,10 @@ jobs:
               --output-partial-info-plist "out/$name/partial.plist" --output-format human-readable-text \
               > "out/$name/actool.log" 2>&1 || echo "actool failed for $name"
           done
-          xcrun swift probe/colors.swift > colors.txt
           python3 probe/dump.py out | tee results.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: probes
           path: |
             results.txt
-            colors.txt
             out/*/Assets.car
