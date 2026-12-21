@@ -479,6 +479,113 @@ struct IconComposerFillTests {
 
     // MARK: - Color spaces (actool 27.3, Xcode 27C47)
 
+    // MARK: - "appearance": "light" entries (actool 27.3, Xcode 27C47)
+
+    /// "W", "O", "R", "G", "B" for opaque Display P3 white, orange, red, green and blue.
+    static func fill(_ key: String) -> C.Fill {
+        let p3 = ["W": [1.0, 1, 1], "O": [1, 0.5, 0], "R": [1, 0, 0], "G": [0, 1, 0], "B": [0, 0, 1]][key]!
+        return .solid(C.IconColor(colorSpaceID: 3, components: p3 + [1]))
+    }
+
+    /// The le-layer-* probes: a white circle on blue with these
+    /// fill-specializations, compiled by actool 27.3 (light, dark, tinted
+    /// fill). Light reads the light entry; dark and tinted their own, else the
+    /// default, else the light one. The dark layer without an entry of its own
+    /// takes the blue when that fill is light.
+    @Test("A layer's light fill entry is its light fill, and dark and tinted fall back on it", arguments: [
+        (#"[{"appearance": "light", "value": {"solid": "W"}}, {"appearance": "dark", "value": {"solid": "O"}}]"#, "W", "O", "W"),
+        (#"[{"appearance": "light", "value": {"solid": "O"}}, {"appearance": "dark", "value": {"solid": "W"}}]"#, "O", "W", "O"),
+        (#"[{"appearance": "light", "value": {"solid": "W"}}, {"appearance": "tinted", "value": {"solid": "O"}}]"#, "W", "B", "O"),
+        // Probes of sets 8 and 9: dark falls back on the default before the light entry
+        (#"[{"appearance": "light", "value": {"solid": "W"}}]"#, "W", "B", "W"),
+        (#"[{"value": {"solid": "O"}}, {"appearance": "light", "value": {"solid": "W"}}]"#, "W", "O", "O"),
+    ])
+    func layerLightEntry(specializations: String, light: String, dark: String, tinted: String) throws {
+        let m = try Self.layerModel(try #require(Self.json(specializations) as? [[String: Any]]))
+        let layer = m.groups[0].layers[0]
+        #expect(C.resolveFill(layer.fills, appearance: nil) == Self.fill(light))
+        let darkFill = C.automaticDarkFill(m, layer: layer, lightShape: true) ?? C.resolveFill(layer.fills, appearance: .dark)
+        #expect(darkFill == Self.fill(dark))
+        #expect(C.resolveFill(layer.fills, appearance: .tinted) == Self.fill(tinted))
+    }
+
+    /// The le-fill-* and spec-* probes: an icon with these fill-specializations
+    /// compiled by actool 27.3 (light, dark and tinted background). The
+    /// tinted background is the light one, whatever tinted entry there is; a
+    /// list without a light or default entry is white in light.
+    @Test("The icon's light entry is its light background, and tinted is light", arguments: [
+        (#"[{"appearance": "light", "value": {"solid": "R"}}]"#, "R", "system-dark"),
+        (#"[{"value": {"solid": "B"}}, {"appearance": "light", "value": {"solid": "R"}}]"#, "R", "system-dark"),
+        (#"[{"appearance": "light", "value": {"solid": "R"}}, {"appearance": "dark", "value": {"solid": "G"}}]"#, "R", "G"),
+        (#"[{"appearance": "light", "value": {"solid": "R"}}, {"appearance": "tinted", "value": {"solid": "G"}}]"#, "R", "system-dark"),
+        (#"[{"value": {"solid": "B"}}, {"appearance": "tinted", "value": {"solid": "R"}}]"#, "B", "system-dark"),
+        (#"[{"appearance": "dark", "value": {"solid": "R"}}]"#, "white", "R"),
+    ])
+    func backgroundLightEntry(specializations: String, light: String, dark: String) throws {
+        let text = ["R": "1,0,0", "G": "0,1,0", "B": "0,0,1"].reduce(specializations) {
+            $0.replacingOccurrences(of: "\"\($1.key)\"", with: "\"display-p3:\($1.value),1\"")
+        }
+        let m = try C.parseModel(["fill-specializations": try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)))])
+        func expected(_ key: String) -> C.Fill {
+            key == "white" ? .solid(C.white) : C.presetFill(key) ?? Self.fill(key)
+        }
+        #expect(C.backgroundFill(m, appearance: nil) == expected(light))
+        #expect(C.backgroundFill(m, appearance: .dark) == expected(dark))
+        #expect(C.backgroundFill(m, appearance: .tinted) == expected(light))
+    }
+
+    /// The le-opacity-*, le-blend-* and le-translucency-* probes (actool
+    /// 27.3): a light entry of an opacity, blend mode or group translucency is
+    /// for light alone; dark and tinted take their own, else the default, else
+    /// the built-in value (opacity 1, blend mode normal).
+    @Test("A light opacity, blend mode or translucency entry is for light alone")
+    func scalarLightEntries() throws {
+        let m = try C.parseModel(try #require(try Self.json(#"""
+            {"groups": [{"translucency-specializations": [{"appearance": "light", "value": {"enabled": true, "value": 0.8}}],
+                         "layers": [{"image-name": "circle.svg", "name": "circle",
+                                     "opacity-specializations": [{"appearance": "light", "value": 0.5}],
+                                     "blend-mode-specializations": [{"appearance": "light", "value": "lighten"}]},
+                                    {"image-name": "circle.svg", "name": "circle",
+                                     "opacity-specializations": [{"value": 0.5}, {"appearance": "light", "value": 0.8}]}]}]}
+            """#) as? [String: Any]))
+        let (first, second) = (m.groups[0].layers[0], m.groups[0].layers[1])
+        #expect(C.resolveOpacity(first.opacities, appearance: nil) == 0.5)
+        #expect(C.resolveOpacity(second.opacities, appearance: nil) == 0.8)
+        #expect(C.specializedValue(first.blends, appearance: nil) as? String == "lighten")
+        #expect(C.resolveTranslucency(m.groups[0].translucency, appearance: nil) == 0.8)
+        for appearance in [Appearance.dark, .tinted] {
+            #expect(C.resolveOpacity(first.opacities, appearance: appearance) == 1)
+            #expect(C.resolveOpacity(second.opacities, appearance: appearance) == 0.5)
+            #expect(C.specializedValue(first.blends, appearance: appearance) == nil)
+        }
+    }
+
+    /// The le-* and dark-* probes: a white circle on blue whose layer has
+    /// these specializations, compiled by actool 27.3. A dark opacity or blend
+    /// mode entry keeps the layer's fill in dark, even one with the default's
+    /// value; a light or tinted one doesn't, nor do dark image, glass, hidden
+    /// and group entries.
+    @Test("A dark opacity or blend mode entry keeps the layer from giving way", arguments: [
+        (#"{"opacity-specializations": [{"value": 1}, {"appearance": "dark", "value": 1}]}"#, false),
+        (#"{"opacity-specializations": [{"value": 0.5}, {"appearance": "dark", "value": 0.8}]}"#, false),
+        (#"{"opacity-specializations": [{"appearance": "light", "value": 0.5}, {"appearance": "dark", "value": 0.8}]}"#, false),
+        (#"{"blend-mode-specializations": [{"value": "normal"}, {"appearance": "dark", "value": "normal"}]}"#, false),
+        (#"{"blend-mode-specializations": [{"value": "normal"}, {"appearance": "dark", "value": "lighten"}]}"#, false),
+        (#"{"opacity-specializations": [{"appearance": "light", "value": 0.5}]}"#, true),
+        (#"{"opacity-specializations": [{"value": 1}, {"appearance": "light", "value": 0.5}]}"#, true),
+        (#"{"opacity-specializations": [{"value": 1}, {"appearance": "tinted", "value": 0.5}]}"#, true),
+        (#"{"blend-mode-specializations": [{"appearance": "light", "value": "lighten"}]}"#, true),
+        (#"{"glass-specializations": [{"value": true}, {"appearance": "dark", "value": false}]}"#, true),
+        (#"{"hidden-specializations": [{"value": false}, {"appearance": "dark", "value": false}]}"#, true),
+    ])
+    func darkScalarEntries(keys: String, taken: Bool) throws {
+        var layer = try #require(try Self.json(keys) as? [String: Any])
+        layer["image-name"] = "circle.svg"
+        layer["name"] = "circle"
+        let m = try C.parseModel(["fill": Self.blueFill, "groups": [["layers": [layer]]]])
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
     @Test("Colors of the five spaces actool reads keep their space", arguments: [
         ("srgb:0.50000,0.50000,0.50000,1.00000", UInt8(1), [0.5, 0.5, 0.5, 1]),
         ("gray:0.50000,1.00000", 2, [0.5, 1]),

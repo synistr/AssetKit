@@ -241,11 +241,14 @@ public enum IconComposerCompiler {
 
     /// The background fill of one appearance (actool 27.0, macosx and
     /// iphoneos oracles): the resolved fill; else system-dark in dark, white
-    /// for an icon.json without any fill, system-light for "automatic". The
-    /// automatic dark background is system-dark whatever the light fill is,
-    /// except for a solid one with alpha 0 (Icon Composer's clear background):
-    /// actool keeps it clear in every appearance.
+    /// for an icon.json without a light fill, system-light for "automatic".
+    /// The automatic dark background is system-dark whatever the light fill
+    /// is, except for a solid one with alpha 0 (Icon Composer's clear
+    /// background): actool keeps it clear in every appearance. The tinted
+    /// background is the light one, whatever tinted entry there is (actool
+    /// 27.3 probes).
     static func backgroundFill(_ model: IconModel, appearance: Appearance?) -> Fill {
+        if appearance == .tinted { return backgroundFill(model, appearance: nil) }
         if appearance == .dark, ownDarkFill(model.fills) == nil {
             let light = backgroundFill(model, appearance: nil)
             if case .solid(let color) = light, color.components.last == 0 { return light }
@@ -253,7 +256,7 @@ public enum IconComposerCompiler {
         }
         if let fill = resolveFill(model.fills, appearance: appearance, background: true) { return fill }
         if appearance == .dark { return presetFill("system-dark")! }
-        return model.fills.isEmpty ? .solid(white) : presetFill("system-light")!
+        return specializedValue(model.fills, appearance: nil) == nil ? .solid(white) : presetFill("system-light")!
     }
 
     /// A dark layer's fill when the dark background is automatic (the icon
@@ -266,13 +269,20 @@ public enum IconComposerCompiler {
     /// as SVG takes the fill). A layer with a fill of its own, plain or in
     /// fill-specializations, takes it when it has no dark fill of its own and
     /// its fill is light (`isLight`), whatever its shape or image kind: white
-    /// gives way, orange stays. What the layer gets is the background with
-    /// its own fill's alpha (`withAlpha`). nil: the layer keeps its own dark
-    /// fill.
+    /// gives way, orange stays. The fill tested is the one dark falls back
+    /// on, the unqualified one, else the light one. A dark opacity or blend
+    /// mode entry keeps the layer as it is, even with the light value; a dark
+    /// image, glass or hidden entry doesn't (actool 27.3 probes). What the
+    /// layer gets is the background with its own fill's alpha (`withAlpha`).
+    /// nil: the layer keeps its own dark fill.
     static func automaticDarkFill(_ model: IconModel, layer: Layer, lightShape: Bool) -> Fill? {
-        guard ownDarkFill(model.fills) == nil, ownDarkFill(layer.fills) == nil else { return nil }
+        func hasDarkEntry(_ specializations: [[String: Any]]) -> Bool {
+            specializations.contains { $0["appearance"] as? String == "dark" }
+        }
+        guard ownDarkFill(model.fills) == nil, ownDarkFill(layer.fills) == nil,
+              !hasDarkEntry(layer.opacities), !hasDarkEntry(layer.blends) else { return nil }
         // A fill that isn't read ("automatic", an automatic gradient) goes by the shape
-        let own = resolveFill(layer.fills, appearance: nil)
+        let own = resolveFill(layer.fills, appearance: .dark)
         if let own {
             guard isLight(own) else { return nil }
         } else {
@@ -359,7 +369,8 @@ public enum IconComposerCompiler {
     static func resolveFill(
         _ specializations: [[String: Any]], appearance: Appearance?, background: Bool = false
     ) -> Fill? {
-        guard let value = specializedValue(specializations, appearance: appearance) else { return nil }
+        guard let value = specializedValue(specializations, appearance: appearance, lightFallback: true)
+        else { return nil }
         if let name = value as? String {
             if name == "automatic" {
                 guard appearance != nil else { return nil }
@@ -389,19 +400,21 @@ public enum IconComposerCompiler {
         return nil
     }
 
-    /// The specialization list's value for one appearance: the entry with
-    /// that appearance first, else the entry without an appearance key.
-    static func specializedValue(_ specializations: [[String: Any]], appearance: Appearance?) -> Any? {
-        func matches(_ entry: [String: Any]) -> Bool {
-            guard let entryAppearance = entry["appearance"] as? String else { return appearance == nil }
-            switch entryAppearance {
-            case "dark": return appearance == .dark
-            case "tinted": return appearance == .tinted
-            case "light": return appearance == .light
-            default: return false
-            }
+    /// The specialization list's value for one appearance (actool 27.3
+    /// probes): the entry for that appearance, else the one without an
+    /// appearance key. Light (nil) reads the "light" entry. Dark and tinted
+    /// fall back on the light entry last for a fill (`lightFallback`): a
+    /// layer with only a light white fill is white in every appearance. An
+    /// opacity, blend mode or translucency doesn't: there the light entry is
+    /// for light alone, and dark and tinted take the built-in default.
+    static func specializedValue(
+        _ specializations: [[String: Any]], appearance: Appearance?, lightFallback: Bool = false
+    ) -> Any? {
+        func entry(_ name: String?) -> [String: Any]? {
+            specializations.first { $0["appearance"] as? String == name }
         }
-        return (specializations.first { matches($0) } ?? specializations.first { $0["appearance"] == nil })?["value"]
+        let own = appearance == .dark ? "dark" : appearance == .tinted ? "tinted" : "light"
+        return (entry(own) ?? entry(nil) ?? (lightFallback ? entry("light") : nil))?["value"]
     }
 
     static func resolveOpacity(_ specializations: [[String: Any]], appearance: Appearance?) -> Float {
