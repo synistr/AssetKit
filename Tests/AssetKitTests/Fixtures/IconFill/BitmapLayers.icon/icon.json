@@ -1,0 +1,40 @@
+{
+  "fill": {
+    "solid": "display-p3:0.00000,0.00000,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Orange",
+      "layers": [
+        {
+          "image-name": "orange.png",
+          "name": "orange"
+        }
+      ]
+    },
+    {
+      "name": "White",
+      "layers": [
+        {
+          "image-name": "white.png",
+          "name": "white"
+        }
+      ]
+    },
+    {
+      "name": "Filled",
+      "layers": [
+        {
+          "image-name": "white.png",
+          "name": "filled",
+          "fill": {
+            "solid": "display-p3:1.00000,1.00000,1.00000,1.00000"
+          }
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

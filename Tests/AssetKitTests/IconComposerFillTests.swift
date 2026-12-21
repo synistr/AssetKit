@@ -458,4 +458,78 @@ struct IconComposerFillTests {
             body: NamedGradientBody(stopColorNames: ["AppIcon_Assets/Color-2"]))
         #expect(ours.map { String(format: "%02x", $0) }.joined() == apple)
     }
+
+    // MARK: - Bitmap layers (actool 27.3, Xcode 27C47; x86sim/x86sim#774)
+
+    /// A white circle on blue without a fill of its own, compiled by actool
+    /// 27.3 as SVG and as PNG: the SVG layer takes the blue in dark, the
+    /// bitmap keeps its own pixels. The same held for light gray, pale pink
+    /// and yellow PNGs, antialiased or hard-edged, with alpha or opaque, and
+    /// for gray + alpha and RGB PNG files.
+    @Test("An unfilled bitmap layer keeps its pixels in dark, an SVG layer takes the light fill", arguments: [
+        ("circle.svg", true), ("circle.SVG", true), ("circle.png", false), ("circle.PNG", false),
+    ])
+    func bitmapLayerWithoutFill(image: String, taken: Bool) throws {
+        let m = try C.parseModel([
+            "fill": ["solid": "display-p3:0.00000,0.00000,1.00000,1.00000"],
+            "groups": [["layers": [["image-name": image, "name": "circle"]]]],
+        ])
+        let light = C.backgroundFill(m, appearance: nil)
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? light : nil))
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: false) == nil)
+    }
+
+    /// A bitmap layer with a plain fill of its own still goes by that fill
+    /// (actool 27.3: a white PNG with a white fill takes the blue in dark, an
+    /// orange PNG with a white fill too).
+    @Test("A filled bitmap layer gives way by its fill, as an SVG one")
+    func bitmapLayerWithFill() throws {
+        let m = try C.parseModel([
+            "fill": ["solid": "display-p3:0.00000,0.00000,1.00000,1.00000"],
+            "groups": [["layers": [["image-name": "circle.png", "name": "circle",
+                                    "fill": ["solid": "display-p3:1.00000,1.00000,1.00000,1.00000"]]]]],
+        ])
+        let light = C.backgroundFill(m, appearance: nil)
+        #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: false) == light)
+    }
+
+    /// BitmapLayers.icon (an orange PNG, a white PNG, the white PNG with a
+    /// white fill, on blue) as actool 27.3 compiles it: in dark only the
+    /// filled layer has a fill (the blue); the gray PNG is stored as 'GA8 '
+    /// in gray gamma 22, the orange one as ARGB in sRGB.
+    @Test("Bitmap layers in the compiled icon: dark fills and pixel formats as actool 27.3")
+    func bitmapLayersCompiled() throws {
+        let fixtures = Bundle.module.url(forResource: "IconFill", withExtension: nil, subdirectory: "Fixtures")!
+        let result = try C.compile(input: .init(
+            name: "AppIcon", directory: fixtures.appendingPathComponent("BitmapLayers.icon"), idioms: ["iphone"]))
+        var colors: [String: ColorBody] = [:]
+        var bitmaps: [String: BitmapBody] = [:]
+        var fills: [String: String?] = [:]
+        for rendition in result.renditions {
+            switch rendition.body {
+            case .color(let body): colors[rendition.name] = body
+            case .bitmap(let body) where rendition.name.hasPrefix("AppIcon_Assets/"): bitmaps[rendition.name] = body
+            case .iconGroup(let body) where rendition.appearance == .dark:
+                fills[rendition.name] = try #require(body.layers.first).fillName
+            default: break
+            }
+        }
+        #expect(fills.count == 3)
+        #expect(fills["AppIcon/Orange"] == .some(nil))
+        #expect(fills["AppIcon/White"] == .some(nil))
+        let filled = try #require(fills["AppIcon/Filled"] ?? nil)
+        #expect(colors[filled]?.components == [0, 0, 1, 1])
+
+        let white = try #require(bitmaps["AppIcon_Assets/white"])
+        #expect(white.pixelFormat == .gray8)
+        #expect(white.colorSpaceID == 2)
+        #expect(white.pixelsBGRA.count == 64 * 64 * 2)
+        // The center is white and opaque, a corner clear
+        let center = (32 * 64 + 32) * 2
+        #expect(Array(white.pixelsBGRA[center..<center + 2]) == [255, 255])
+        #expect(Array(white.pixelsBGRA[0..<2]) == [0, 0])
+        let orange = try #require(bitmaps["AppIcon_Assets/orange"])
+        #expect(orange.pixelFormat == .bgra8)
+        #expect(orange.colorSpaceID == 1)
+    }
 }

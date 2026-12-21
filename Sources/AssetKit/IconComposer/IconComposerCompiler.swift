@@ -79,6 +79,8 @@ public enum IconComposerCompiler {
         var blends: [[String: Any]]
         var opacities: [[String: Any]]
         var glass: Bool
+        /// An SVG layer (stored as a vector); any other image is a bitmap.
+        var vector: Bool { imageName.lowercased().hasSuffix(".svg") }
     }
 
     struct Group {
@@ -260,18 +262,21 @@ public enum IconComposerCompiler {
     /// A dark layer's fill when the dark background is automatic (the icon
     /// has no dark fill of its own, and the light one isn't clear): the light
     /// background fill, unless that fill is dark (`isDark`: a white shape on
-    /// black stays white). A layer without a fill takes it when its shape is
-    /// light. A layer with a plain fill of its own takes it when that fill is
-    /// light (`isLight`), whatever its shape, and opaque (half-transparent
-    /// red background: Color-7, alpha 1): white gives way, orange stays.
-    /// nil: the layer keeps its own dark fill.
+    /// black stays white). An SVG layer without a fill takes it when its shape
+    /// is light. A bitmap layer without a fill never does, whatever its pixels
+    /// (actool 27.3: white, light gray and pale PNGs, antialiased or not, with
+    /// alpha or opaque, keep their own pixels in dark; the same white circle
+    /// as SVG takes the fill). A layer with a plain fill of its own takes it
+    /// when that fill is light (`isLight`), whatever its shape or image kind,
+    /// and opaque (half-transparent red background: Color-7, alpha 1): white
+    /// gives way, orange stays. nil: the layer keeps its own dark fill.
     static func automaticDarkFill(_ model: IconModel, layer: Layer, lightShape: Bool) -> Fill? {
         guard ownDarkFill(model) == nil else { return nil }
         // A plain fill that isn't read (an automatic gradient) goes by the shape
         if layer.plainFill, let own = resolveFill(layer.fills, appearance: nil) {
             guard isLight(own) else { return nil }
         } else {
-            guard layer.fills.isEmpty || layer.plainFill, lightShape else { return nil }
+            guard layer.fills.isEmpty || layer.plainFill, layer.vector, lightShape else { return nil }
         }
         let light = backgroundFill(model, appearance: nil)
         guard backgroundFill(model, appearance: .dark) != light, !isDark(light) else { return nil }
@@ -584,13 +589,21 @@ public enum IconComposerCompiler {
                         format: .svg(preservesVector: true), sourceData: svg, renditionName: "image.svg"))))
             } else {
                 let image = images[imageName]!
+                var body = BitmapBody(
+                    width: UInt32(image.width), height: UInt32(image.height),
+                    pixelsBGRA: premultipliedBGRA(image), colorSpaceID: 1, kind: .image,
+                    renditionName: "image.png")
+                // actool 27.3 stores a bitmap whose pixels are all gray (R = G = B,
+                // opaque or not) as 8-bit gray + alpha in gray gamma 22 ('GA8 ',
+                // color space 2), a colored one as ARGB in sRGB.
+                if let gray = PNGSource.grayAlpha(premultipliedBGRA: body.pixelsBGRA) {
+                    body.pixelsBGRA = gray
+                    body.pixelFormat = .gray8
+                    body.colorSpaceID = 2
+                }
                 imageRenditions.append(Rendition(
                     name: facet, idiom: .universal, scale: .x1, appearance: nil,
-                    iconComposerSource: true,
-                    body: .bitmap(BitmapBody(
-                        width: UInt32(image.width), height: UInt32(image.height),
-                        pixelsBGRA: premultipliedBGRA(image), colorSpaceID: 1, kind: .image,
-                        renditionName: "image.png"))))
+                    iconComposerSource: true, body: .bitmap(body)))
             }
         }
 
