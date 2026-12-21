@@ -94,15 +94,25 @@ struct IconComposerFillTests {
         ("display-p3:1.00000,1.00000,1.00000,0.10000", true),
         // Other color spaces count by what they are in Display P3
         ("srgb:0.20000,0.20000,0.20000,1.00000", false),
+        ("srgb:0.20001,0.20001,0.20001,1.00000", true),
         ("srgb:0.20200,0.20200,0.20200,1.00000", true),
         ("srgb:0.40500,0.00000,0.00000,1.00000", false),
         ("srgb:0.40600,0.00000,0.00000,1.00000", true),
         ("srgb:0.00000,0.33000,0.00000,1.00000", false),
         ("srgb:0.00000,0.34000,0.00000,1.00000", true),
         ("srgb:0.00000,0.00000,0.41600,1.00000", false),
+        ("srgb:0.00000,0.00000,0.41811,1.00000", false),
+        ("srgb:0.00000,0.00000,0.41812,1.00000", true),
+        ("srgb:0.00000,0.00000,0.41816,1.00000", true),
         ("srgb:0.00000,0.00000,0.42000,1.00000", true),
         ("gray:0.20000,1.00000", false),
         ("gray:0.20200,1.00000", true),
+        // The color as written decides, not the three decimals stored (0.2)
+        ("display-p3:0.19950,0.19950,0.19950,1.00000", false),
+        ("display-p3:0.19960,0.19960,0.19960,1.00000", false),
+        ("display-p3:0.19990,0.19990,0.19990,1.00000", false),
+        ("display-p3:0.19996,0.19996,0.19996,1.00000", false),
+        ("display-p3:0.20004,0.20004,0.20004,1.00000", true),
     ])
     func darkBackground(color: String, taken: Bool) throws {
         let m = try Self.model(fill: ["solid": color])
@@ -275,6 +285,34 @@ struct IconComposerFillTests {
         ("srgb:1.00000,0.74000,0.74000,1.00000", true),
         ("srgb:0.72000,0.72000,1.00000,1.00000", false),
         ("srgb:0.74000,0.74000,1.00000,1.00000", true),
+        // The color as written decides, not the three decimals stored (0.85)
+        ("display-p3:0.84950,0.84950,0.84950,1.00000", false),
+        ("display-p3:0.84990,0.84990,0.84990,1.00000", false),
+        ("display-p3:0.84996,0.84996,0.84996,1.00000", false),
+        ("display-p3:0.85004,0.85004,0.85004,1.00000", true),
+        ("srgb:0.84950,0.84950,0.84950,1.00000", false),
+        ("srgb:0.84990,0.84990,0.84990,1.00000", false),
+        ("srgb:0.84996,0.84996,0.84996,1.00000", false),
+        ("srgb:0.84998,0.84998,0.84998,1.00000", false),
+        ("srgb:0.84999,0.84999,0.84999,1.00000", false),
+        ("srgb:0.85004,0.85004,0.85004,1.00000", true),
+        ("extended-srgb:0.84998,0.84998,0.84998,1.00000", false),
+        ("extended-srgb:0.84999,0.84999,0.84999,1.00000", false),
+        ("gray:0.84998,1.00000", false),
+        ("gray:0.84999,1.00000", false),
+        ("extended-gray:0.84998,1.00000", false),
+        ("extended-gray:0.84999,1.00000", false),
+        ("srgb:1.00000,0.73443,0.73443,1.00000", false),
+        ("srgb:1.00000,0.73447,0.73447,1.00000", false),
+        ("srgb:1.00000,0.73456,0.73456,1.00000", false),
+        ("srgb:0.72075,0.72075,1.00000,1.00000", false),
+        ("srgb:0.72079,0.72079,1.00000,1.00000", false),
+        ("srgb:0.72081,0.72081,1.00000,1.00000", false),
+        ("srgb:0.72082,0.72082,1.00000,1.00000", true),
+        ("srgb:0.67856,1.00000,0.67856,1.00000", false),
+        ("srgb:0.67860,1.00000,0.67860,1.00000", false),
+        ("srgb:0.67861,1.00000,0.67861,1.00000", false),
+        ("srgb:0.67862,1.00000,0.67862,1.00000", true),
     ])
     func lightLayerColor(fill: String, taken: Bool) throws {
         let m = try Self.model(fill: Self.blueFill, layerFill: ["solid": fill])
@@ -499,8 +537,6 @@ struct IconComposerFillTests {
         #expect(C.automaticDarkFill(onHalfRed, layer: onHalfRed.groups[0].layers[0], lightShape: true) == .solid(Self.red))
     }
 
-    // MARK: - Color spaces (actool 27.3, Xcode 27C47)
-
     // MARK: - "appearance": "light" entries (actool 27.3, Xcode 27C47)
 
     /// "W", "O", "R", "G", "B" for opaque Display P3 white, orange, red, green and blue.
@@ -606,6 +642,17 @@ struct IconComposerFillTests {
         layer["name"] = "circle"
         let m = try C.parseModel(["fill": Self.blueFill, "groups": [["layers": [layer]]]])
         #expect(C.automaticDarkFill(m, layer: m.groups[0].layers[0], lightShape: true) == (taken ? .solid(Self.blue) : nil))
+    }
+
+    // MARK: - Color spaces (actool 27.3, Xcode 27C47)
+
+    @Test("A color is stored with three decimals, and keeps its written digits for lightness")
+    func writtenDigits() throws {
+        let color = try #require(C.parseColor("display-p3:0.84996,0.84996,0.84996,1.00000"))
+        #expect(color.components == [0.85, 0.85, 0.85, 1])
+        #expect(color.written == [0.84996, 0.84996, 0.84996, 1])
+        #expect(color == C.IconColor(colorSpaceID: 3, components: [0.85, 0.85, 0.85, 1]))
+        #expect(C.parseColor("display-p3:0.85000,0.85000,0.85000,1.00000")?.written == nil)
     }
 
     @Test("Colors of the five spaces actool reads keep their space", arguments: [
