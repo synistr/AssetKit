@@ -532,6 +532,11 @@ public enum IconComposerCompiler {
         var width: Int
         var height: Int
         var pixels: [Pixel]
+        /// An SVG whose colors are all light (`SVGPaints`); a bitmap never is.
+        var lightShape = false
+        /// An automatic dark fill paints the interior even for fill="none".
+        var darkMask: [UInt8]?
+        var tintedPixels: [Pixel]?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -549,6 +554,22 @@ public enum IconComposerCompiler {
         let rgba = image.unpack(as: PNG.RGBA<UInt8>.self)
         return LoadedImage(width: image.size.x, height: image.size.y, pixels: rgba.map { Pixel(r: $0.r, g: $0.g, b: $0.b, a: $0.a) })
     }
+
+    static func loadSVG(_ data: Data, needsTint: Bool = true) throws -> LoadedImage {
+        let (w, h) = svgPixelSize(data)
+        let svg = SVGPaints.layer(data)
+        func rasterize(_ source: Data) throws -> LoadedImage {
+            let png = try RsvgConvertRasterizer()
+                .rasterize(svgData: source, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+            return try decodePNG(png)
+        }
+        var image = try rasterize(svg.raster)
+        image.lightShape = svg.light
+        if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
+        if needsTint, let tinted = svg.tinted { image.tintedPixels = try rasterize(tinted).pixels }
+        return image
+    }
+
     static func svgPixelSize(_ data: Data) -> (Int, Int) {
         let text = String(decoding: data.prefix(512), as: UTF8.self)
         func attr(_ name: String) -> Int? {
@@ -593,6 +614,9 @@ public enum IconComposerCompiler {
         // Decode every referenced layer image once.
         var images: [String: LoadedImage] = [:]
         var svgSources: [String: Data] = [:]
+        let tintSources = Set(model.groups.flatMap(\.layers).compactMap { layer in
+            resolveFill(layer.fills, appearance: .tinted) == nil ? layer.imageName(.tinted) : nil
+        })
         for group in model.groups {
             for layer in group.layers {
                 for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
@@ -600,10 +624,7 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        let (w, h) = svgPixelSize(data)
-                        let png = try RsvgConvertRasterizer()
-                            .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                        images[imageName] = try decodePNG(png)
+                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName))
                     } else {
                         images[imageName] = try decodePNG(data)
                     }
@@ -752,7 +773,7 @@ public enum IconComposerCompiler {
                     let rect = placedRect(image: image, layer: layer, group: group)
                     var name = fillName(layer, appearance)
                     if appearance == .dark, let inherited = automaticDarkFill(
-                        model, layer: layer, lightShape: GlassRender.lightShape(image)) {
+                        model, layer: layer, lightShape: image.lightShape) {
                         name = namedFillSlot(inherited)
                     }
                     return IconGroupLayer(

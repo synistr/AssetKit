@@ -91,13 +91,15 @@ enum GlassRender {
 
     /// Source image (straight sRGB 8-bit) -> premultiplied P3 planes resampled to `size`, placed
     /// on the canvas at `origin`.
-    static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int)) -> Image {
+    static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int),
+                      mask: [UInt8]? = nil, tinted: Bool = false) -> Image {
+        let pixels = tinted ? image.tintedPixels ?? image.pixels : image.pixels
         let sw = image.width, sh = image.height
         let dw = max(1, size.0), dh = max(1, size.1)
         var src = [[Float]](repeating: [Float](repeating: 0, count: sw * sh), count: 4)
         for i in 0..<(sw * sh) {
-            let p = image.pixels[i]
-            let a = Float(p.a) / 255
+            let p = pixels[i]
+            let a = Float(mask?[i] ?? p.a) / 255
             guard a > 0 else { continue }
             let c = convert((Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255), srgbToP3)
             src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
@@ -299,19 +301,6 @@ enum GlassRender {
             for x in 0..<n { g[y * n + x] = row[x].squareRoot() }
         }
         return g
-    }
-
-    /// Opaque pixels are light when Rec.709 luma exceeds 0.8. Alt2 Path.svg
-    /// is #e3d9fa; saturated brand colors stay below this.
-    static func lightShape(_ image: IconComposerCompiler.LoadedImage) -> Bool {
-        var sum: Float = 0
-        var n = 0
-        for p in image.pixels where p.a > 16 {
-            let r = Float(p.r) / 255, g = Float(p.g) / 255, b = Float(p.b) / 255
-            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
-            n += 1
-        }
-        return n > 0 && sum / Float(n) > 0.8
     }
 
     /// Signed distance (px, positive inside) of alpha >= 0.5, and the outward unit normal.
@@ -559,11 +548,12 @@ enum GlassRender {
                 guard let image = images[layer.imageName(appearance)] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
-                var placed = place(image, size: (pw, ph), origin: (ox, oy))
-                var fill = C.resolveFill(layer.fills, appearance: appearance)
-                if appearance == .dark,
-                   let inherited = C.automaticDarkFill(model, layer: layer, lightShape: lightShape(image)) {
-                    fill = inherited
+                let inherited = appearance == .dark
+                    ? C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) : nil
+                var placed = place(image, size: (pw, ph), origin: (ox, oy),
+                                   mask: inherited == nil ? nil : image.darkMask, tinted: tinted)
+                let fill = inherited ?? C.resolveFill(layer.fills, appearance: appearance)
+                if inherited != nil {
                     let peak = placed.a.max() ?? 0
                     if peak > 0.05 {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
