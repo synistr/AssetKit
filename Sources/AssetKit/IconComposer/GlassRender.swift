@@ -532,7 +532,7 @@ enum GlassRender {
             var glass = false
             var minY = n, maxY = 0
             for layer in group.layers.reversed() {
-                guard let image = images[layer.imageName] else { continue }
+                guard let image = images[layer.imageName(appearance)] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
                 var placed = place(image, size: (pw, ph), origin: (ox, oy))
@@ -578,7 +578,7 @@ enum GlassRender {
                     }
                 }
                 over(&content, placed)
-                if layer.glass {
+                if layer.glass(appearance) {
                     over(&glassImage, placed)
                     glass = true
                 }
