@@ -44,6 +44,16 @@ public enum IconComposerCompiler {
         /// 1 sRGB, 2 gray gamma 22, 3 Display P3, 4 extended sRGB, 6 extended gray.
         var colorSpaceID: UInt8
         var components: [Double]
+        /// The components as icon.json writes them, when rounding them to
+        /// three decimals changed them: actool stores the rounded ones but
+        /// decides on these (`lightness`). Not part of the color's identity.
+        var written: [Double]? = nil
+
+        static func == (a: Self, b: Self) -> Bool { a.colorSpaceID == b.colorSpaceID && a.components == b.components }
+        func hash(into h: inout Hasher) {
+            h.combine(colorSpaceID)
+            h.combine(components)
+        }
     }
 
     /// A linear gradient's axis in unit coordinates (icon.json "orientation"); top to bottom when unset.
@@ -193,24 +203,19 @@ public enum IconComposerCompiler {
     static func parseColor(_ string: String) -> IconColor? {
         let parts = string.split(separator: ":", maxSplits: 1)
         guard parts.count == 2 else { return nil }
-        let values = parts[1].split(separator: ",")
-            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            .map { ($0 * 1000).rounded() / 1000 }
+        let written = parts[1].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        let values = written.map { ($0 * 1000).rounded() / 1000 }
         // "gray:white,alpha" has two components (Signal's tinted fills: actool 27.2 keeps them as gray colors)
+        let space: UInt8
         switch (parts[0], values.count) {
-        case ("srgb", 4):
-            return IconColor(colorSpaceID: 1, components: values)
-        case ("display-p3", 4):
-            return IconColor(colorSpaceID: 3, components: values)
-        case ("gray", 2):
-            return IconColor(colorSpaceID: 2, components: values)
-        case ("extended-srgb", 4):
-            return IconColor(colorSpaceID: 4, components: values)
-        case ("extended-gray", 2):
-            return IconColor(colorSpaceID: 6, components: values)
-        default:
-            return nil
+        case ("srgb", 4): space = 1
+        case ("display-p3", 4): space = 3
+        case ("gray", 2): space = 2
+        case ("extended-srgb", 4): space = 4
+        case ("extended-gray", 2): space = 6
+        default: return nil
         }
+        return IconColor(colorSpaceID: space, components: values, written: written == values ? nil : written)
     }
 
     /// Preset fills, decoded from the oracle's Named Gradient + Color
@@ -288,11 +293,13 @@ public enum IconComposerCompiler {
     }
 
     /// A color's HSL lightness in Display P3, (max + min) / 2, in Double as
-    /// actool compares it. A color of another space is converted as sRGB, a
-    /// gray as the sRGB gray, and arrives a hair under its value: 0.2 at
-    /// 0.199995, 0.85 at 0.849983.
+    /// actool compares it, of the color as written: actool 27.3 takes Display
+    /// P3 gray 0.19996 as dark and 0.84996 as not light, though it stores
+    /// both as written with three decimals (0.2 and 0.85). A color of another
+    /// space is converted as sRGB, a gray as the sRGB gray, and arrives a hair
+    /// under its value: 0.2 at 0.199995, 0.85 at 0.849983.
     static func lightness(_ color: IconColor) -> Double {
-        let c = color.components
+        let c = color.written ?? color.components
         if color.colorSpaceID == 3 { return (max(c[0], c[1], c[2]) + min(c[0], c[1], c[2])) / 2 }
         let srgb = IconColor(colorSpaceID: 1, components: c.count == 2 ? [c[0], c[0], c[0], 1] : c)
         let p = GlassRender.p3(srgb)
@@ -305,8 +312,6 @@ public enum IconComposerCompiler {
     /// lightness of its two stops; alpha doesn't count. Double decides the
     /// colors on the boundary: 0.29 + 0.11 comes out under 0.4 (dark),
     /// 0.3 + 0.1 doesn't. sRGB gray 0.2 is dark, as for actool; 0.201 is not.
-    /// actool tests the color as written; here the color is rounded to three
-    /// decimals first (`parseColor`), so 0.1996 is dark for actool only.
     static func isDark(_ fill: Fill) -> Bool {
         switch fill {
         case .solid(let color), .automaticGradient(let color): return lightness(color) < 0.2
@@ -320,9 +325,10 @@ public enum IconComposerCompiler {
     /// way; yellow (1, 1, 0) stays, however bright. Of a gradient both stops
     /// must be light: white to gray 0.849 stays. Alpha doesn't count.
     static func isLight(_ fill: Fill) -> Bool {
-        // actool takes sRGB gray 0.85 and not 0.849; converted it is a hair
-        // under 0.85 here.
-        func light(_ color: IconColor) -> Bool { lightness(color) >= (color.colorSpaceID == 3 ? 0.85 : 0.8499) }
+        // actool takes sRGB gray 0.85 and not 0.84999; converted they are
+        // 0.849983 and 0.849973 here. (1, 0.73447, 0.73447), (0.72079,
+        // 0.72079, 1) and (0.6786, 1, 0.6786) stay too.
+        func light(_ color: IconColor) -> Bool { lightness(color) >= (color.colorSpaceID == 3 ? 0.85 : 0.84998) }
         switch fill {
         case .solid(let color), .automaticGradient(let color): return light(color)
         case .gradient(let top, let bottom, _): return light(top) && light(bottom)
