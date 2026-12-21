@@ -73,4 +73,21 @@ struct FlatIconTests {
                                     image: Self.square((255, 0, 0)), appearance: .tinted)
         #expect(Self.near(pixel(512, 512), apple), "\(pixel(512, 512))")
     }
+
+    @Test("An automatic-gradient background is RenderBox's: lighter at the top, or darker at the bottom for a light color",
+          arguments: [
+        ("display-p3:0.30000,0.30000,0.30000,1.00000", [[118, 118, 118], [98, 98, 98], [76, 77, 76], [76, 77, 76]]),
+        ("display-p3:0.00000,0.00000,0.00000,1.00000", [[47, 47, 47], [25, 25, 24], [0, 0, 0], [0, 0, 0]]),
+        ("srgb:0.12549,0.25098,0.37647,1.00000", [[70, 100, 130], [52, 83, 114], [32, 64, 96], [32, 64, 95]]),
+        ("display-p3:0.50000,0.25000,0.10000,1.00000", [[175, 103, 63], [157, 82, 37], [138, 59, 9], [138, 59, 8]]),
+        ("display-p3:0.80000,0.80000,0.80000,1.00000", [[204, 205, 204], [202, 202, 202], [192, 192, 192], [184, 184, 183]]),
+        ("display-p3:1.00000,1.00000,1.00000,1.00000", [[255, 255, 255], [253, 253, 253], [240, 240, 240], [230, 230, 229]]),
+        ("display-p3:0.60000,0.80000,1.00000,1.00000", [[139, 206, 255], [136, 204, 255], [122, 195, 251], [113, 188, 244]]),
+    ])
+    func automaticGradientBackground(color: String, apple: [[Int]]) throws {
+        let pixel = try Self.render(fill: ["automatic-gradient": color])
+        for (y, expected) in zip([150, 400, 700, 900], apple) {
+            #expect(Self.near(pixel(512, y), expected), "row \(y): \(pixel(512, y))")
+        }
+    }
 }

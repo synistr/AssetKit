@@ -70,6 +70,44 @@ enum GlassRender {
         }
     }
 
+    typealias Stop = (color: (Float, Float, Float, Float), location: Float)
+
+    /// A fill's stops in the working space. An automatic gradient is RenderBox's
+    /// `RBColorMakeGradient` (actool 27.3): the color's luma picks how far a second stop moves
+    /// toward white, lighter at the top with the color at 0.7, or for a light color darker at
+    /// the bottom with the color at 0.3; both first gain 20% saturation.
+    static func stops(_ fill: IconComposerCompiler.Fill) -> [Stop] {
+        switch fill {
+        case .solid(let c): return [(working(c), Float(0))]
+        case .gradient(let a, let b, _): return [(working(a), Float(0)), (working(b), Float(1))]
+        case .automaticGradient(let color):
+            // Shaded in the color's own space (a Display P3 color's P3 components).
+            let c = color.components, gray = c.count == 2
+            let rgb = gray ? [c[0], c[0], c[0]] : Array(c.prefix(3))
+            let y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+            let k = y <= 0.25 ? 0.2 : y <= 0.5 ? 0.25 : y <= 0.75 ? 0.3 : -0.1
+            let shaded = rgb.map { v -> Double in
+                let m = v + (v - y) * 0.2
+                return k < 0 ? m * (1 + k) : m + (1 - m) * k
+            }
+            var other = color
+            other.components = gray ? [shaded[0], c[1]] : shaded + [c[3]]
+            let (base, lit) = (working(color), working(other))
+            return y <= 0.75 ? [(lit, Float(0)), (base, Float(0.7))] : [(base, Float(0.3)), (lit, Float(1))]
+        }
+    }
+
+    /// The premultiplied mix of the stops at `t`; layers ease each segment (smoothstep).
+    static func sample(_ stops: [Stop], at t: Float, smooth: Bool) -> (Float, Float, Float, Float) {
+        guard stops.count == 2 else { return stops[0].color }
+        let p = stops[0].color, q = stops[1].color
+        var u = sat((t - stops[0].location) / (stops[1].location - stops[0].location))
+        if smooth { u = u * u * (3 - 2 * u) }
+        let a = p.3 + (q.3 - p.3) * u, k = 1 / max(a, 1e-6)
+        return ((p.0 * p.3 + (q.0 * q.3 - p.0 * p.3) * u) * k, (p.1 * p.3 + (q.1 * q.3 - p.1 * p.3) * u) * k,
+                (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * u) * k, a)
+    }
+
     /// Tinted takes a fill color's luma from its own components (Display P3 red gives 0.2126, as
     /// sRGB red does), where an image's pixels go by their sRGB values (actool 27.3).
     static func tinted(_ fill: IconComposerCompiler.Fill) -> IconComposerCompiler.Fill {
@@ -524,19 +562,10 @@ enum GlassRender {
         }
         var canvas = Image(fill: 0, 0, 0, 1)
         if let fill = fillForRim {
-            let (top, bottom): (C.IconColor, C.IconColor)
-            switch fill {
-            case .solid(let c): (top, bottom) = (c, c)
-            case .gradient(let a, let b, _): (top, bottom) = (a, b)
-            // actool 27.2 shades an automatic gradient from its color (a
-            // lighter top for a dark color); the flat image uses the color.
-            case .automaticGradient(let c): (top, bottom) = (c, c)
-            }
-            let c0 = working(top), c1 = working(bottom)
+            let opaque = stops(fill).map { (color: ($0.color.0, $0.color.1, $0.color.2, Float(1)), location: $0.location) }
             for y in 0..<n {
-                let t = sat((Float(y) + 0.5 - 102.4) / 819.2)
-                let r = c0.0 + (c1.0 - c0.0) * t, g = c0.1 + (c1.1 - c0.1) * t, b = c0.2 + (c1.2 - c0.2) * t
-                for x in 0..<n { canvas.r[y * n + x] = r; canvas.g[y * n + x] = g; canvas.b[y * n + x] = b }
+                let c = sample(opaque, at: (Float(y) + 0.5 - 102.4) / 819.2, smooth: false)
+                for x in 0..<n { canvas.r[y * n + x] = c.0; canvas.g[y * n + x] = c.1; canvas.b[y * n + x] = c.2 }
             }
         }
         // system-light records 0.04/0.2. Custom light and dark record 0.08/0.3 (icr-alt1/010).
@@ -565,17 +594,9 @@ enum GlassRender {
                 }
                 if var fill {
                     if tinted { fill = GlassRender.tinted(fill) }
+                    let fillStops = stops(fill)
                     for y in 0..<n {
-                        let t = sat((Float(y - oy) + 0.5) / Float(ph))
-                        let c: (Float, Float, Float, Float)
-                        switch fill {
-                        case .solid(let s), .automaticGradient(let s): c = working(s)
-                        case .gradient(let a, let b, _):
-                            let p = working(a), q = working(b), e = t * t * (3 - 2 * t)
-                            let al = p.3 + (q.3 - p.3) * e, k = 1 / max(al, 1e-6)
-                            c = ((p.0 * p.3 + (q.0 * q.3 - p.0 * p.3) * e) * k, (p.1 * p.3 + (q.1 * q.3 - p.1 * p.3) * e) * k,
-                                 (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * e) * k, al)
-                        }
+                        let c = sample(fillStops, at: (Float(y - oy) + 0.5) / Float(ph), smooth: true)
                         for x in 0..<n {
                             let i = y * n + x
                             let a = placed.a[i] * c.3
