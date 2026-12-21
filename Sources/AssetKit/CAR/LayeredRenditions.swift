@@ -86,11 +86,16 @@ struct IconStackChild: Sendable {
     /// group 0.0).
     var blurStrength: Float
     /// Translucency value resolved for the stack's appearance; 0 when
-    /// disabled or unset (the tinted stack carries 0.0 for every child).
+    /// disabled, 0.3 when unset (`resolveTranslucency`).
     var translucency: Float
-    /// Shadow kind word (2 = layer-color) and opacity, from `shadow`.
+    /// Shadow style (3 neutral, 2 layer-color, 0 none) and opacity (`resolveShadow`).
     var shadowStyle: UInt32
     var shadowOpacity: Float
+    /// A group's blend mode (CGBlendMode: 1 multiply), opacity (0 where it
+    /// is hidden) and specular highlights (actool 27.3 probes).
+    var blendMode: UInt32 = 0
+    var opacity: Float = 1
+    var specular = true
 }
 
 /// The Icon Composer icon stack ("IconImageStack", CSI layout 1019). One
@@ -344,13 +349,15 @@ extension CSIWriter {
     static func iconImageStack(name: String, body: IconImageStackBody) -> Data {
         precondition(!body.children.isEmpty, "Icon stacks have at least the background gradient")
         // 0x3f4 payload: child count, one zero word, then per child 48
-        // bytes: six zero words, opacity 1.0, flags 0x10, facet reference.
+        // bytes: five zero words, blend mode, opacity, flags 0x10, facet
+        // reference.
         var children = ByteWriter()
         children.writeLE(UInt32(body.children.count))
         children.writeLE(UInt32(0))
         for child in body.children {
-            children.writeZeros(24)
-            children.writeLE(Float(1.0).bitPattern)
+            children.writeZeros(20)
+            children.writeLE(child.blendMode)
+            children.writeLE(child.opacity.bitPattern)
             children.writeLE(UInt32(0x10))
             children.write(LayeredRenditions.referencePairs(part: child.part, identifier: child.identifier))
         }
@@ -373,13 +380,13 @@ extension CSIWriter {
         blur.write(byte: 0x00)
         let ffc = Array(blur.data)
 
-        // 0x3fd: per group child (u32 1, translucency float, shadow style,
+        // 0x3fd: per group child (specular, translucency float, shadow style,
         // shadow opacity float, u32 0), after count + six zero words.
         var slots = ByteWriter()
         slots.writeLE(UInt32(body.children.count))
         slots.writeZeros(24)
         for child in body.children.dropFirst() {
-            slots.writeLE(UInt32(1))
+            slots.writeLE(UInt32(child.specular ? 1 : 0))
             slots.writeLE(child.translucency.bitPattern)
             slots.writeLE(child.shadowStyle)
             slots.writeLE(child.shadowOpacity.bitPattern)

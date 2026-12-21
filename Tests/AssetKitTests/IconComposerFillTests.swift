@@ -532,4 +532,76 @@ struct IconComposerFillTests {
         #expect(orange.pixelFormat == .bgra8)
         #expect(orange.colorSpaceID == 1)
     }
+
+    // MARK: - A group's values per appearance (actool 27.3)
+
+    static let groupRows: [(String, [String])] = [
+        (#"{"translucency": {"enabled": true, "value": 0.5}}"#, ["0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1", "0.5 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.5}}"#, ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "none", "opacity": 0.7}}"#, ["0.3 0 0.7 0 0 1 1 1", "0.3 0 0.7 0 0 1 1 1", "0.3 0 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.7}}"#, ["0.3 3 0.7 0 0 1 1 1", "0.3 3 0.7 0 0 1 1 1", "0.3 3 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "layer-color", "opacity": 0.7}}"#, ["0.3 2 0.7 0 0 1 1 1", "0.3 2 0.7 0 0 1 1 1", "0.3 2 0.7 0 0 1 1 1"]),
+        (#"{"shadow": {"kind": "neutral", "opacity": 0.5}, "shadow-specializations": [{"appearance": "dark", "value": {"kind": "layer-color", "opacity": 0.8}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"shadow-specializations": [{"value": {"kind": "layer-color", "opacity": 0.3}}, {"appearance": "dark", "value": {"kind": "none", "opacity": 0.8}}]}"#,
+         ["0.3 2 0.3 0 0 1 1 1", "0.3 0 0.8 0 0 1 1 1", "0.3 2 0.3 0 0 1 1 1"]),
+        (#"{"translucency": {"enabled": false, "value": 0.6}}"#, ["0 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"appearance": "dark", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"appearance": "tinted", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1"]),
+        (#"{"translucency-specializations": [{"value": {"enabled": false, "value": 0.2}}, {"appearance": "dark", "value": {"enabled": true, "value": 0.6}}]}"#,
+         ["0 3 0.5 0 0 1 1 1", "0.6 3 0.5 0 0 1 1 1", "0 3 0.5 0 0 1 1 1"]),
+        (#"{"blur-material-specializations": [{"value": 0.5}, {"appearance": "dark", "value": 0.8}]}"#,
+         ["0.3 3 0.5 0.5 0 1 1 1", "0.3 3 0.5 0.8 0 1 1 1", "0.3 3 0.5 0.5 0 1 1 1"]),
+        (#"{"blur-material-specializations": [{"appearance": "dark", "value": 0.8}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0.8 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        (#"{"blur-material": null}"#, ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 1 1"]),
+        // Opacity, blend mode (CGBlendMode), specular and hidden: the stack's entry for the group
+        (#"{"opacity": 0.5}"#, ["0.3 3 0.5 0 0 0.5 1 1", "0.3 3 0.5 0 0 0.5 1 1", "0.3 3 0.5 0 0 0.5 1 1"]),
+        (#"{"blend-mode": "multiply"}"#, ["0.3 3 0.5 0 1 1 1 1", "0.3 3 0.5 0 1 1 1 1", "0.3 3 0.5 0 1 1 1 1"]),
+        (#"{"specular": false}"#, ["0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 0 1"]),
+        (#"{"specular-specializations": [{"appearance": "dark", "value": false}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 1 0 1", "0.3 3 0.5 0 0 1 1 1"]),
+        // Hidden in dark: opacity 0 there, and its layers without lighting
+        (#"{"hidden-specializations": [{"appearance": "dark", "value": true}]}"#,
+         ["0.3 3 0.5 0 0 1 1 1", "0.3 3 0.5 0 0 0 1 0", "0.3 3 0.5 0 0 1 1 1"]),
+    ]
+
+    /// The g-* probes: a white circle on blue in a group with these keys,
+    /// compiled by actool 27.3, and its icon stacks' values for the group in
+    /// light, dark and tinted: translucency, shadow style and opacity, blur,
+    /// blend mode, opacity, specular; then the lighting of its layer. A
+    /// missing shadow is neutral at 0.5, a missing translucency 0.3; a plain
+    /// "shadow" wins over shadow-specializations; an appearance without an
+    /// entry or a default takes the missing value.
+    @Test("A group's values per appearance as actool 27.3", arguments: groupRows)
+    func groupValues(keys: String, expected: [String]) throws {
+        var group = try #require(try JSONSerialization.jsonObject(with: Data(keys.utf8)) as? [String: Any])
+        group["layers"] = [["image-name": "circle.svg", "name": "circle"]]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Group-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/circle.svg"))
+        let icon: [String: Any] = ["fill": Self.blueFill, "groups": [group], "supported-platforms": ["squares": "shared"]]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        func text(_ v: Float) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+        var values: [String: String] = [:]
+        var lighting: [String: Bool] = [:]
+        for rendition in result.renditions {
+            let appearance = rendition.appearance?.value ?? ""
+            switch rendition.body {
+            case .iconImageStack(let body):
+                let g = try #require(body.children.last)
+                values[appearance] = "\(text(g.translucency)) \(g.shadowStyle) \(text(g.shadowOpacity)) \(text(g.blurStrength)) "
+                    + "\(g.blendMode) \(text(g.opacity)) \(g.specular ? 1 : 0)"
+            case .iconGroup(let body): lighting[appearance] = try #require(body.layers.first).hasLighting
+            default: break
+            }
+        }
+        for (appearance, lit) in lighting { values[appearance]? += lit ? " 1" : " 0" }
+        #expect([values["light"], values["dark"], values["tinted"]] == expected)
+    }
 }

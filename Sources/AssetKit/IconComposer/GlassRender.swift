@@ -575,10 +575,11 @@ enum GlassRender {
                 maxY = max(maxY, oy + ph)
             }
             if minY < maxY { let k: Float = 1026 / 1024; bounds = (Float(minY) * k, Float(maxY - minY) * k) }
-            // No shadow in the icon still draws neutral black plus-darker at 0.05.
-            // Explicit layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1.
-            let colored = group.shadowStyle != 0 && !tinted && group.shadowKind == "layer-color"
-            let opacity = group.shadowStyle != 0 ? Float(group.shadowOpacity) : 0.5
+            // Layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1; no shadow in the
+            // icon is neutral at 0.5, so 0.05.
+            let shadowSpec = C.resolveShadow(group.shadows, appearance: appearance)
+            let colored = !tinted && shadowSpec.kind == "layer-color"
+            let opacity = shadowSpec.opacity
             var shadow = Image()
             for y in 16..<n {
                 for x in 16..<n {
@@ -596,7 +597,7 @@ enum GlassRender {
             let alpha: Float = colored ? opacity * 0.5 : opacity * 0.1
             plusDarker(&canvas, shadow, alpha: alpha)
             let shape = sdf(content.a)
-            if group.blurStrength > 0 {
+            if C.resolveBlur(group.blurs, appearance: appearance) > 0 {
                 let r = boxBlur(canvas.r, sigma: 64), g = boxBlur(canvas.g, sigma: 64), b = boxBlur(canvas.b, sigma: 64)
                 for i in 0..<count where shape.d[i] >= 0 { canvas.r[i] = r[i]; canvas.g[i] = g[i]; canvas.b[i] = b[i] }
             }
