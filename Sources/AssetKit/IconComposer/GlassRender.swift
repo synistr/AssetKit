@@ -2,7 +2,8 @@ import Foundation
 
 /// Icon Composer pre-render, following the RenderBox display list that IconRendering builds for
 /// actool 27.0 (`renderedLegacyCompatibleIconWithConfiguration:forDeviceClass:`; recorded from the
-/// framework, glass-lab/FINDINGS-recipe.md). Working space: Display P3, gamma-encoded,
+/// framework, glass-lab/FINDINGS-recipe.md). Working space: extended sRGB, gamma-encoded and
+/// unclamped (a Display P3 color keeps its components outside 0...1, as RenderBox's),
 /// premultiplied Float planes. Per group, back to front: colored or black shadow (blur 22.4,
 /// offset +16/+16, plus-darker), backdrop blur 64 inside the shape (blur material), content
 /// masked by the translucency shader, glow and two glass highlights (plus-lighter). Then the
@@ -57,6 +58,33 @@ enum GlassRender {
         }
     }
 
+    /// A color in the working space.
+    static func working(_ color: IconComposerCompiler.IconColor) -> (Float, Float, Float, Float) {
+        let c = color.components.map(Float.init)
+        switch color.colorSpaceID {
+        case 2, 6: return (c[0], c[0], c[0], c.count > 1 ? c[1] : 1)
+        case 3:
+            let s = convert((c[0], c[1], c[2]), p3ToSRGB)
+            return (s.0, s.1, s.2, c[3])
+        default: return (c[0], c[1], c[2], c[3])
+        }
+    }
+
+    /// Tinted takes a fill color's luma from its own components (Display P3 red gives 0.2126, as
+    /// sRGB red does), where an image's pixels go by their sRGB values (actool 27.3).
+    static func tinted(_ fill: IconComposerCompiler.Fill) -> IconComposerCompiler.Fill {
+        func gray(_ color: IconComposerCompiler.IconColor) -> IconComposerCompiler.IconColor {
+            let c = color.components
+            guard c.count == 4 else { return color }
+            return IconComposerCompiler.IconColor(colorSpaceID: 2, components: [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], c[3]])
+        }
+        switch fill {
+        case .solid(let c): return .solid(gray(c))
+        case .automaticGradient(let c): return .automaticGradient(gray(c))
+        case .gradient(let a, let b, let axis): return .gradient(gray(a), gray(b), axis)
+        }
+    }
+
     // MARK: resampling and placement
 
     static func keys(_ x: Float) -> Float {
@@ -78,7 +106,7 @@ enum GlassRender {
         }
     }
 
-    /// Source image (straight sRGB 8-bit) -> premultiplied P3 planes resampled to `size`, placed
+    /// Source image (straight sRGB 8-bit) -> premultiplied planes resampled to `size`, placed
     /// on the canvas at `origin`.
     static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int)) -> Image {
         let sw = image.width, sh = image.height
@@ -88,7 +116,7 @@ enum GlassRender {
             let p = image.pixels[i]
             let a = Float(p.a) / 255
             guard a > 0 else { continue }
-            let c = convert((Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255), srgbToP3)
+            let c = (Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255)
             src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
         }
         let tx = taps(input: sw, output: dw)
@@ -153,6 +181,7 @@ enum GlassRender {
     }
 
     static func plusDarker(_ dst: inout Image, _ src: Image, alpha: Float) {
+        guard alpha > 0 else { return }
         for i in 0..<count where src.a[i] != 0 {
             let sa = src.a[i] * alpha, da = dst.a[i]
             let oa = min(1, sa + da)
@@ -503,7 +532,7 @@ enum GlassRender {
             // lighter top for a dark color); the flat image uses the color.
             case .automaticGradient(let c): (top, bottom) = (c, c)
             }
-            let c0 = p3(top), c1 = p3(bottom)
+            let c0 = working(top), c1 = working(bottom)
             for y in 0..<n {
                 let t = sat((Float(y) + 0.5 - 102.4) / 819.2)
                 let r = c0.0 + (c1.0 - c0.0) * t, g = c0.1 + (c1.1 - c0.1) * t, b = c0.2 + (c1.2 - c0.2) * t
@@ -534,14 +563,15 @@ enum GlassRender {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
                     }
                 }
-                if let fill {
+                if var fill {
+                    if tinted { fill = GlassRender.tinted(fill) }
                     for y in 0..<n {
                         let t = sat((Float(y - oy) + 0.5) / Float(ph))
                         let c: (Float, Float, Float, Float)
                         switch fill {
-                        case .solid(let s), .automaticGradient(let s): c = p3(s)
+                        case .solid(let s), .automaticGradient(let s): c = working(s)
                         case .gradient(let a, let b, _):
-                            let p = p3(a), q = p3(b), e = t * t * (3 - 2 * t)
+                            let p = working(a), q = working(b), e = t * t * (3 - 2 * t)
                             let al = p.3 + (q.3 - p.3) * e, k = 1 / max(al, 1e-6)
                             c = ((p.0 * p.3 + (q.0 * q.3 - p.0 * p.3) * e) * k, (p.1 * p.3 + (q.1 * q.3 - p.1 * p.3) * e) * k,
                                  (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * e) * k, al)
@@ -621,7 +651,7 @@ enum GlassRender {
             for x in 0..<n {
                 let i = y * n + x
                 let a = max(canvas.a[i], 1e-6)
-                let c = convert((canvas.r[i] / a, canvas.g[i] / a, canvas.b[i] / a), p3ToSRGB)
+                let c = (canvas.r[i] / a, canvas.g[i] / a, canvas.b[i] / a)
                 func q(_ v: Float) -> UInt8 { UInt8(min(max(v * 255, 0), 255).rounded()) }
                 out[i * 4] = q(c.2); out[i * 4 + 1] = q(c.1); out[i * 4 + 2] = q(c.0)
             }
