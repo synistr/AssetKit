@@ -930,4 +930,51 @@ struct IconComposerFillTests {
         }
         #expect(lighting == expected)
     }
+
+    // MARK: - System presets as a layer's fill (actool 27.3)
+
+    /// The preset-layer-* probes, a white SVG circle on blue whose layer is
+    /// filled with system-light or system-dark, as actool 27.3 compiles them:
+    /// the layer refers to the preset's own facet ("<icon>_Assets/system-dark"),
+    /// as a background with that preset does, and no Gradient-N is written.
+    @Test("A layer filled with a system preset refers to the preset's facet", arguments: [
+        (#"{"fill": "system-dark"}"#, false, ["light": "system-dark", "dark": "system-dark", "tinted": "system-dark"]),
+        (#"{"fill": "system-light"}"#, true, ["light": "system-light", "dark": "system-light", "tinted": "system-light"]),
+        (#"{"fill-specializations": [{"value": {"solid": "display-p3:1.00000,1.00000,1.00000,1.00000"}}, {"appearance": "dark", "value": "system-dark"}]}"#,
+         false, ["light": "Color-5", "dark": "system-dark", "tinted": "Color-5"]),
+        (#"{"fill-specializations": [{"value": "system-light"}, {"appearance": "dark", "value": "system-dark"}]}"#,
+         false, ["light": "system-light", "dark": "system-dark", "tinted": "system-light"]),
+    ])
+    func presetLayerFill(layer: String, automaticBackground: Bool, expected: [String: String]) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PresetLayer-\(UUID().uuidString).icon")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><circle cx="512" cy="512" r="400" fill="#ffffff"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("Assets/shape.svg"))
+        var shape = try #require(JSONSerialization.jsonObject(with: Data(layer.utf8)) as? [String: Any])
+        shape["image-name"] = "shape.svg"
+        shape["name"] = "shape"
+        let icon: [String: Any] = [
+            "fill": automaticBackground ? "automatic" as Any : ["solid": "display-p3:0.00000,0.00000,1.00000,1.00000"],
+            "groups": [["layers": [shape], "shadow": ["kind": "neutral", "opacity": 0.5],
+                        "translucency": ["enabled": true, "value": 0.5]]],
+            "supported-platforms": ["squares": "shared"],
+        ]
+        try JSONSerialization.data(withJSONObject: icon).write(to: folder.appendingPathComponent("icon.json"))
+        let result = try C.compile(input: .init(name: "AppIcon", directory: folder, idioms: ["iphone"]))
+        var fills: [String: String] = [:]
+        var gradients: [String] = []
+        for rendition in result.renditions {
+            switch rendition.body {
+            case .iconGroup(let body):
+                let appearance = try #require(rendition.appearance)
+                let name = try #require(body.layers.first?.fillName)
+                fills[appearance.value] = String(name.dropFirst("AppIcon_Assets/".count))
+            case .namedGradient: gradients.append(rendition.name)
+            default: break
+            }
+        }
+        #expect(fills == expected)
+        #expect(!gradients.contains { $0.contains("/Gradient-") })
+    }
 }
