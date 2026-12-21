@@ -37,6 +37,13 @@ jobs:
           grep -c '^output ' out/probes/record.txt
           grep -E '^catalog |^texture' out/probes/record.txt | head -8 || true
           python3 probe/make_probes27.py --compact
+      - name: Check exponent scaling and triangle planes
+        run: |
+          mkdir -p out/precision
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/observe_roots.m -o roots
+          ./roots out/precision/roots.bin
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/plane_basis.m -o basis
+          ./basis out/precision/tri.bin probe/plane_basis.metal
       - name: Measure Metal interpolation and half precision
         run: |
           xcodebuild -version

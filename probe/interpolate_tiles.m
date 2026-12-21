@@ -46,6 +46,11 @@ int main(int argc,char **argv){
    MTLCompileOptions *opts=[MTLCompileOptions new];
    opts.mathMode=MTLMathModeFast;
    id<MTLLibrary> lib=[device newLibraryWithSource:src options:opts error:&err];
+   if(!lib) {
+     puts(err.description.UTF8String);
+     src=[src stringByReplacingOccurrencesOfString:@"interpolation::no_perspective" withString:@"interpolation::perspective"];
+     lib=[device newLibraryWithSource:src options:opts error:&err];
+   }
    if(!lib){puts(err.description.UTF8String);return 3;}
    MTLRenderPipelineDescriptor *pipeline=[MTLRenderPipelineDescriptor new];
    pipeline.vertexFunction=[lib newFunctionWithName:@"sampleVertices"];
@@ -53,8 +58,8 @@ int main(int argc,char **argv){
    pipeline.colorAttachments[0].pixelFormat=MTLPixelFormatRGBA16Float;
    id<MTLRenderPipelineState> state=[device newRenderPipelineStateWithDescriptor:pipeline error:&err];
    if(!state){puts(err.description.UTF8String);return 4;}
-   for(int i=0;i<9;i++)@autoreleasepool{
-    Draw d=attrs(i);d.mode=mode;
+   for(int i=0;i<11;i++)@autoreleasepool{
+    Draw d=attrs(i==9 ? 1 : (i==10 ? 4 : i));d.mode=mode+(i>8 ? 4 : 0);
     id<MTLBuffer> corners=[device newBufferWithLength:320 options:MTLResourceStorageModeShared];
     printf("test %d %d scale %.9g aspect %.9g end %.9g inset %.9g\n",mode,i,d.scale,d.aspect,d.end,d.inset);
     MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
@@ -81,7 +86,7 @@ int main(int argc,char **argv){
     unsigned n=(unsigned)(2*d.angleScale);
     for(unsigned y=0;y<n;y++) {
       if(mode<2&&(y%32>1&&y%32<30))continue;
-      if(mode==2 && (y/32)%4 != 0 && y<n-32)continue;
+      if(mode==2 && (y/32)%8 != 0 && y<n-32)continue;
       fwrite(p+16*y*1024,64,n,f);
     }
     fclose(f);

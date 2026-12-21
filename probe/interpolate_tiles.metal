@@ -31,7 +31,8 @@ vertex SamplePoint sampleVertices(uint i [[vertex_id]],constant Draw &p [[buffer
     const float2 origin[4] = { {0,0}, {1,0}, {1,1}, {0,1} };
     const uint order[10]={4,0,5,1,6,2,7,3,4,0};
     const uint square[4]={0,1,3,2};
-    uint j=p.inset==0?square[i]:order[i];
+    const uint mirror[4]={1,0,2,3};
+    uint j=p.inset==0?(p.mode>=4?mirror[i]:square[i]):order[i];
     float2 q = origin[j%4];
     if (j>=4) {
         float2 offset=float2(p.inset/p.aspect,p.inset);
@@ -44,7 +45,7 @@ vertex SamplePoint sampleVertices(uint i [[vertex_id]],constant Draw &p [[buffer
     corners[i]=float4(local,pixel);
     screen[i]=float4(pt,q);
 
-    float4 attr = p.mode == 1 ? float4(bary,1.0f) : float4(local,pixel);
+    float4 attr = (p.mode&3u) == 1 ? float4(bary,1.0f) : float4(local,pixel);
     return {float4(pt,0,1),attr};
 }
 fragment half4 sampleQuad(Hit v [[stage_in]],constant Draw &p [[buffer(0)]],device Capture *samples [[buffer(1)]],uint id [[primitive_id]]) {
@@ -52,7 +53,7 @@ fragment half4 sampleQuad(Hit v [[stage_in]],constant Draw &p [[buffer(0)]],devi
     float2 center = float2(pixel & 31u) + .5f;
     float2 origin = -center;
     uint index=pixel.y*1024+pixel.x;
-    if (p.mode < 2) {
+    if ((p.mode&3u) < 2) {
         samples[index].coordinates=v.coord.interpolate_at_center();
         samples[index].bary=v.coord.interpolate_at_offset(origin);
         samples[index].basis=v.coord.interpolate_at_offset(float2(65536,0)+origin);
