@@ -27,19 +27,24 @@ import FoundationXML
 enum SVGPaints {
     typealias Color = IconComposerCompiler.IconColor
 
-    /// False when the SVG doesn't parse.
-    static func isLight(_ data: Data) -> Bool {
-        guard let colors = colors(data) else { return false }
-        return colors.allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
+    struct Layer {
+        var light: Bool
+        var raster: Data
+        var darkMask: Data?
     }
 
-    /// Every color the SVG paints, in document order; nil when it doesn't parse.
-    static func colors(_ data: Data) -> [Color]? {
+    static func isLight(_ data: Data) -> Bool { layer(data).light }
+
+    /// Keep the vector source intact. Only the copy handed to librsvg needs
+    /// Icon Composer's paint precedence and its sRGB representation of color().
+    static func layer(_ data: Data) -> Layer {
         let tree = TreeBuilder()
         let parser = XMLParser(data: data)
         parser.delegate = tree
         // FoundationXML can return true after reporting a well-formedness error.
-        guard parser.parse(), parser.parserError == nil, let root = tree.root else { return nil }
+        guard parser.parse(), parser.parserError == nil, let root = tree.root else {
+            return Layer(light: false, raster: data)
+        }
         var ids: [String: Node] = [:]
         var css = ""
         func index(_ node: Node) {
@@ -48,20 +53,64 @@ enum SVGPaints {
             node.children.forEach(index)
         }
         index(root)
-        return Walk(ids: ids, sheet: StyleSheet(css)).colors(root)
+        let walk = Walk(ids: ids, sheet: StyleSheet(css))
+        let light = walk.colors(root).allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
+        var changes = false
+        var needsMask = false
+        func prepare(_ node: Node) {
+            let paint = walk.properties(node)
+            node.overrides = walk.overrides(node, paint: paint, hasCSS: !css.isEmpty)
+            if !node.overrides.isEmpty { changes = true }
+            if light && node.replaceFill { needsMask = true }
+            node.children.forEach(prepare)
+        }
+        prepare(root)
+        return Layer(light: light, raster: changes ? root.svg(mask: false) : data,
+                     darkMask: needsMask ? root.svg(mask: true) : nil)
     }
 
     // MARK: - Document
 
     final class Node {
         let name: String
+        let qualifiedName: String
         let attributes: [String: String]
         var children: [Node] = []
         var text = ""
+        var tail = ""
+        var overrides = ""
+        var replaceFill = false
 
         init(name: String, attributes: [String: String]) {
-            self.name = name
+            qualifiedName = name
+            self.name = name.split(separator: ":").last.map(String.init) ?? name
             self.attributes = attributes
+        }
+
+        /// Preserve mixed text, namespaces and non-paint styles when passing
+        /// an adjusted copy to librsvg. XMLParser has already decoded entities.
+        func svg(mask: Bool) -> Data {
+            var xml = ""
+            func escape(_ value: String) -> String {
+                value.replacingOccurrences(of: "&", with: "&amp;")
+                    .replacingOccurrences(of: "<", with: "&lt;")
+                    .replacingOccurrences(of: ">", with: "&gt;")
+                    .replacingOccurrences(of: "\"", with: "&quot;")
+            }
+            func write(_ node: Node) {
+                xml += "<" + node.qualifiedName
+                var attributes = node.attributes
+                if !node.overrides.isEmpty || (mask && node.replaceFill) {
+                    attributes["style", default: ""] += node.overrides
+                    if mask && node.replaceFill { attributes["style", default: ""] += ";fill:white !important" }
+                }
+                for (key, value) in attributes { xml += " \(key)=\"\(escape(value))\"" }
+                xml += ">" + escape(node.text)
+                node.children.forEach(write)
+                xml += "</" + node.qualifiedName + ">" + escape(node.tail)
+            }
+            write(self)
+            return Data(xml.utf8)
         }
 
         var classes: [Substring] { attributes["class"]?.split(whereSeparator: \.isWhitespace) ?? [] }
@@ -73,8 +122,7 @@ enum SVGPaints {
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String]) {
-            let local = name.split(separator: ":").last.map(String.init) ?? name
-            let node = Node(name: local, attributes: attributes)
+            let node = Node(name: name, attributes: attributes)
             if let parent = stack.last { parent.children.append(node) } else { root = node }
             stack.append(node)
         }
@@ -84,11 +132,12 @@ enum SVGPaints {
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
-            stack.last?.text += string
+            if let last = stack.last?.children.last { last.tail += string }
+            else { stack.last?.text += string }
         }
 
         func parser(_ parser: XMLParser, foundCDATA data: Data) {
-            stack.last?.text += String(decoding: data, as: UTF8.self)
+            self.parser(parser, foundCharacters: String(decoding: data, as: UTF8.self))
         }
     }
 
@@ -115,6 +164,7 @@ enum SVGPaints {
             func walk(_ node: Node, _ parent: Inherited) {
                 let own = inherit(node, parent)
                 if shapes.contains(node.name) {
+                    node.replaceFill = own.fill == "none"
                     out += paint(own.fill, color: own.color) + paint(own.stroke, color: own.color)
                 } else if node.name == "use" {
                     // A `<use>` of a shape counts; of a `<symbol>` it doesn't.
@@ -150,11 +200,39 @@ enum SVGPaints {
         /// Style attribute over attributes over the style sheet.
         func properties(_ node: Node) -> [String: String] {
             var out = sheet.declarations(for: node)
+            // Stops use presentation attributes and inline style only.
+            if node.name == "stop" { out.removeValue(forKey: "stop-color") }
             for key in ["fill", "stroke", "color", "stop-color"] {
                 if let value = node.attributes[key] { out[key] = value.trimmingCharacters(in: .whitespaces) }
             }
             if let style = node.attributes["style"] { out.merge(StyleSheet.declarations(style)) { $1 } }
             return out
+        }
+
+        /// A sheet cannot override a presentation attribute in Icon Composer.
+        /// Pin the resolved paint inline so librsvg cannot reapply its own
+        /// selector ordering. Leave geometry, opacity and line styles alone.
+        func overrides(_ node: Node, paint: [String: String], hasCSS: Bool) -> String {
+            if node.name == "a" || node.name == "switch" { return ";display:none !important" }
+            var style = ""
+            for key in ["display", "visibility"] where node.attributes[key] != nil || paint[key] != nil {
+                style += key == "display" ? ";display:inline !important" : ";visibility:visible !important"
+            }
+            for key in ["color", "fill", "stroke", "stop-color"] {
+                let stop = key == "stop-color"
+                if stop && node.name != "stop" { continue }
+                let value = paint[key] ?? (stop ? "black" : "inherit")
+                let lower = value.lowercased()
+                var draw = value
+                if lower.hasPrefix("color("), let rgb = SVGPaints.rasterColor(lower) {
+                    draw = rgb
+                } else if key == "fill", lower == "transparent" || lower == "rebeccapurple"
+                            || (lower.hasPrefix("url(") && reference(value) == nil) {
+                    draw = "black"
+                }
+                if hasCSS || draw != value { style += ";\(key):\(draw) !important" }
+            }
+            return style
         }
 
         func paint(_ value: String, color: String?) -> [Color] {
@@ -263,6 +341,19 @@ enum SVGPaints {
     }
 
     // MARK: - Colors
+
+    /// librsvg versions without color() support silently draw these paints black.
+    private static func rasterColor(_ value: String) -> String? {
+        guard let color = color(value), color.components.allSatisfy(\.isFinite) else { return nil }
+        let c = color.components.map(Float.init)
+        var rgb = (c[0], c[1], c[2])
+        if color.colorSpaceID == 3 { rgb = GlassRender.convert(rgb, GlassRender.p3ToSRGB) }
+        let bytes = [rgb.0, rgb.1, rgb.2].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        let alpha = value.dropLast().split(separator: "/").dropFirst().first.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        } ?? "1"
+        return "rgba(\(bytes[0]),\(bytes[1]),\(bytes[2]),\(alpha))"
+    }
 
     /// A CSS color: `#rgb`, `#rrggbb` (with or without alpha), `rgb()`,
     /// `rgba()`, `hsl()`, `hsla()`, `color(display-p3 …)`, `color(srgb …)`

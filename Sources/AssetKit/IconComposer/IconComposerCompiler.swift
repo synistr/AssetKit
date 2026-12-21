@@ -474,6 +474,8 @@ public enum IconComposerCompiler {
         var pixels: [Pixel]
         /// An SVG whose colors are all light (`SVGPaints`); a bitmap never is.
         var lightShape = false
+        /// An automatic dark fill paints the interior even for fill="none".
+        var darkMask: [UInt8]?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -491,6 +493,21 @@ public enum IconComposerCompiler {
         let rgba = image.unpack(as: PNG.RGBA<UInt8>.self)
         return LoadedImage(width: image.size.x, height: image.size.y, pixels: rgba.map { Pixel(r: $0.r, g: $0.g, b: $0.b, a: $0.a) })
     }
+
+    static func loadSVG(_ data: Data) throws -> LoadedImage {
+        let (w, h) = svgPixelSize(data)
+        let svg = SVGPaints.layer(data)
+        func rasterize(_ source: Data) throws -> LoadedImage {
+            let png = try RsvgConvertRasterizer()
+                .rasterize(svgData: source, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+            return try decodePNG(png)
+        }
+        var image = try rasterize(svg.raster)
+        image.lightShape = svg.light
+        if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
+        return image
+    }
+
     static func svgPixelSize(_ data: Data) -> (Int, Int) {
         let text = String(decoding: data.prefix(512), as: UTF8.self)
         func attr(_ name: String) -> Int? {
@@ -542,12 +559,7 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        let (w, h) = svgPixelSize(data)
-                        let png = try RsvgConvertRasterizer()
-                            .rasterize(svgData: data, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
-                        var image = try decodePNG(png)
-                        image.lightShape = SVGPaints.isLight(data)
-                        images[imageName] = image
+                        images[imageName] = try loadSVG(data)
                     } else {
                         images[imageName] = try decodePNG(data)
                     }

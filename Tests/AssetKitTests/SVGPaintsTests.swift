@@ -81,6 +81,35 @@ struct SVGPaintsTests {
         #expect(colors[light]?.components == [0, 0, 1, 1])
     }
 
+    @Test("The flat icon draws the same SVG paints as actool 27.3", arguments: [
+        (##"<style>.a {fill:black !important}</style><rect class="a" fill="white" width="16" height="16"/>"##, [255, 255, 255]),
+        (##"<style>rect.a {fill:white}</style><rect class="a" width="16" height="16"/>"##, [0, 0, 0]),
+        (##"<style>.a{fill:black}.b{fill:white}</style><rect class="b a" width="16" height="16"/>"##, [0, 0, 0]),
+        (##"<style>.p{stop-color:white}</style><defs><linearGradient id="g"><stop offset="0" class="p"/></linearGradient></defs><rect width="16" height="16" fill="url(#g)"/>"##, [0, 0, 0]),
+        (##"<circle cx="8" cy="8" r="6" fill="color(srgb 0.7 0.4 0.2)"/>"##, [179, 102, 51]),
+        (##"<circle cx="8" cy="8" r="6" fill="color(display-p3 0.7 0.4 0.2)"/>"##, [191, 97, 36]),
+        (##"<rect width="16" height="16" fill="white"/><rect width="16" height="16" display="none"/>"##, [0, 0, 0]),
+        (##"<rect width="16" height="16" fill="white"/><a href="#"><rect width="16" height="16"/></a>"##, [255, 255, 255]),
+        (##"<rect width="16" height="16" fill="white"/><rect width="16" height="16" fill="transparent"/>"##, [0, 0, 0]),
+    ])
+    func flatPaint(body: String, apple: [Int]) throws {
+        let data = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">\#(body)</svg>"#.utf8)
+        let image = try IconComposerCompiler.loadSVG(data)
+        let p = image.pixels[8 * 16 + 8]
+        let actual = [Int(p.r), Int(p.g), Int(p.b)]
+        #expect(p.a == 255)
+        #expect(zip(actual, apple).allSatisfy { abs($0 - $1) <= 1 }, "\(actual)")
+    }
+
+    @Test("An automatic dark fill paints a white outline's interior only in dark")
+    func outline() throws {
+        let data = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="white"/></svg>"#.utf8)
+        let image = try IconComposerCompiler.loadSVG(data)
+        #expect(image.lightShape)
+        #expect(image.pixels[8 * 16 + 8].a == 0)
+        #expect(image.darkMask?[8 * 16 + 8] == 255)
+    }
+
     @Test("An SVG that doesn't parse is not light")
     func broken() {
         #expect(!SVGPaints.isLight(Data("<svg><rect fill=\"#ffffff\"></svg>".utf8)))
