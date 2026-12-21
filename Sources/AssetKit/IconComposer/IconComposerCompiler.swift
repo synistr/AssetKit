@@ -541,10 +541,14 @@ public enum IconComposerCompiler {
         // Backgrounds in appearance order, then layer fills. A custom light
         // fill is Gradient-1 and replaces system-light; a later layer gradient
         // is Gradient-3 because system-dark still occupies a slot.
-        // A fill equal to a preset gradient uses the preset's facet.
+        // A fill equal to a preset gradient uses the preset's facet, a layer's
+        // too (actool 27.3: a layer filled with system-light refers to
+        // "<icon>_Assets/system-light", not a Gradient-N).
         func namedFillSlot(_ fill: Fill) -> String {
             for preset in ["system-light", "system-dark"] where fill == presetFill(preset) {
-                return presetSlot(preset)
+                let name = presetSlot(preset)
+                fillNames[fill] = name
+                return name
             }
             return fillSlot(fill)
         }
@@ -559,7 +563,7 @@ public enum IconComposerCompiler {
             for layer in group.layers {
                 for appearance in appearances {
                     if let fill = resolveFill(layer.fills, appearance: appearance) {
-                        _ = fillSlot(fill)
+                        _ = namedFillSlot(fill)
                     }
                 }
             }
