@@ -63,6 +63,20 @@ static void observeKernel(const void *src,NSUInteger bytes) {
         printf(" %.9g %.9g %.9g",v[15+2*i],v[16+2*i],v[31+i]);
     printf("\n");
 }
+// Record the geometry and sampling transform for image draws. Only
+// include the numeric coefficient arrays, excluding unused buffer slots.
+static void observeImage(const void *src,NSUInteger bytes){
+    if (!src || bytes < 33*sizeof(float)) return;
+    const float *v=src;
+    if (!(v[0]>0 && v[3]<0 && v[1]==0 && v[2]==0 && v[21]!=0 && v[24]!=0 &&
+          v[22]==0 && v[23]==0 && v[29]>=.5f && v[30]>=.5f &&
+          v[31]>v[29] && v[32]>v[30] && v[31]<4096 && v[32]<4096)) return;
+    printf("IMAGE_PARAMS %d",snapCount);
+    for (int j=0;j<6;j++) printf(" %.9g",v[j]);
+    for (int j=21;j<27;j++) printf(" %.9g",v[j]);
+    for (int j=29;j<33;j++) printf(" %.9g",v[j]);
+    printf("\n");
+}
 @implementation ViewDevice
 + (id)view:(id)d stage:(int)s{
  ViewDevice *o=[ViewDevice alloc];
@@ -78,17 +92,24 @@ static void observeKernel(const void *src,NSUInteger bytes) {
  NSString *key=NSStringFromSelector(inv.selector);
  int l=level;
 
+ if(l==3&&[key isEqualToString:@"setViewport:"]) {
+    MTLViewport v;
+    [inv getArgument:&v atIndex:2];
+    printf("VIEWPORT %d %.9g %.9g %.9g %.9g\n",snapCount,v.originX,v.originY,v.width,v.height);
+ }
  if(l==3&&[key isEqualToString:@"setFragmentBuffer:offset:atIndex:"]){
     __unsafe_unretained id<MTLBuffer> buf=nil;
     NSUInteger offset=0,index=0;
     [inv getArgument:&buf atIndex:2];[inv getArgument:&offset atIndex:3];[inv getArgument:&index atIndex:4];
-    if(!index&&buf&&buf.storageMode!=MTLStorageModePrivate&&buf.contents&&offset<=buf.length)
+    if(!index&&buf&&buf.storageMode!=MTLStorageModePrivate&&buf.contents&&offset<=buf.length){
+        observeImage((const char*)buf.contents+offset,buf.length-offset);
         observeKernel((const char*)buf.contents+offset,buf.length-offset);
+    }
  }
  if(l==3&&[key isEqualToString:@"setFragmentBytes:length:atIndex:"]){
     const void *buf; NSUInteger bytes,index;
     [inv getArgument:&buf atIndex:2];[inv getArgument:&bytes atIndex:3];[inv getArgument:&index atIndex:4];
-    if(!index)observeKernel(buf,bytes);
+    if(!index){observeImage(buf,bytes);observeKernel(buf,bytes);}
  }
  [inv invokeWithTarget:base];
  if(l==3 && [key isEqualToString:@"endEncoding"]) {

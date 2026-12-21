@@ -50,7 +50,7 @@ def collect(tmp,lib):
         p=sp.run(['./distance',str(dest),lib],env={**os.environ,'RB_XML_RECORDER':'2'},stdout=sp.PIPE,stderr=sp.STDOUT)
         meta=[l.strip() for l in p.stdout.decode('utf8','replace').splitlines() if
               any(k in l for k in ('font="','gradient-mask','simplifiedShapeAwareGradientMask','<transform ','placeholder(1,',
-                                    '<display-list xmlns','SNAP ','FILTER ','<image ','<rect ','<linear-gradient ','<path '))]
+                                    '<display-list xmlns','SNAP ','FILTER ','IMAGE_PARAMS ','VIEWPORT ','<image ','<rect ','<linear-gradient ','<path '))]
         (dest/'notes.txt').write_text('\n'.join(meta)+'\n')
         raw=sorted(dest.glob('stage-*.raw'))
         if short=='cjump':

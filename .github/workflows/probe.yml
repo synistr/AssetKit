@@ -1,4 +1,4 @@
-# Synthetic Metal measurements only. No icon compilation.
+# One-off: compiles the probe icons in probe/ with Apple's actool. Not part of any pull request.
 name: probe
 on:
   push:
@@ -10,6 +10,22 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Select Xcode 27.3 (27C47)
+        run: |
+          pick=$(for app in /Applications/Xcode*.app; do
+              plist="$app/Contents/version.plist"
+              [ -f "$plist" ] || continue
+              version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+              build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$plist")
+              real=$(cd "$app" && pwd -P)
+              [[ $real == *[Bb]eta* ]] && continue
+              [[ $build =~ ^[0-9]+[A-Z]5[0-9]{3}[a-z]$ ]] && continue
+              [[ "$build" == 27C47 ]] || continue
+              echo "$version $app"
+            done | sort -V | tail -1 | cut -d' ' -f2-)
+          [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Using $pick"
       - name: Measure triangle area normalization on a uniform grid
         run: |
           xcodebuild -version
@@ -22,6 +38,13 @@ jobs:
           mkdir -p out/affine
           xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/clip_edges.m -o edges
           ./edges out/affine/edges.bin
+      - name: Measure the image quad and source texture rect at the draw call
+        if: always()
+        run: |
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          python3 probe/make_probes35.py "$lib"
+          python3 probe/make_probes42.py "$lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -29,3 +52,4 @@ jobs:
           retention-days: 5
           path: |
             out/affine/*
+            out/checks/*/notes.txt
