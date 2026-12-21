@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import time
+import sys
 from pathlib import Path
 
 
@@ -35,6 +36,6 @@ def compile_icon(icon):
 
 
 if __name__ == "__main__":
-    codes = [compile_icon(icon) for icon in sorted(Path("probes19").glob("*.icon"))]
+    codes = [compile_icon(icon) for icon in sorted(Path(sys.argv[1] if len(sys.argv) > 1 else "probes19").glob("*.icon"))]
     if not codes or any(codes):
         raise SystemExit(1)
