@@ -36,16 +36,16 @@ struct FlatIconTests {
     /// The pre-render of an icon with `fill` and one group holding `layer` (no glass, shadow or
     /// translucency unless `group` says so), as RGB rows.
     static func render(fill: Any, layer: [String: Any]? = nil, group: [String: Any] = [:], image: C.LoadedImage = square(),
-                       appearance: Appearance? = nil) throws -> (Int, Int) -> [Int] {
+                       appearance: Appearance? = nil, imageName: String = "shape.svg") throws -> (Int, Int) -> [Int] {
         var groups: [[String: Any]] = []
         if let layer {
-            let base: [String: Any] = ["image-name": "shape.png", "name": "shape", "glass": false]
+            let base: [String: Any] = ["image-name": imageName, "name": "shape", "glass": false]
             let plain: [String: Any] = ["layers": [base.merging(layer) { $1 }],
                                         "shadow": ["kind": "none", "opacity": 0], "translucency": ["enabled": false, "value": 0]]
             groups.append(plain.merging(group) { $1 })
         }
         let model = try C.parseModel(["groups": groups, "fill": fill])
-        let bgra = C.render(model: model, images: ["shape.png": image], appearance: appearance)
+        let bgra = C.render(model: model, images: [imageName: image], appearance: appearance)
         return { x, y in let i = (y * 1024 + x) * 4; return [Int(bgra[i + 2]), Int(bgra[i + 1]), Int(bgra[i])] }
     }
 
@@ -143,5 +143,35 @@ struct FlatIconTests {
         for y in [300, 512, 732] {
             #expect(Self.near(pixel(512, y), [255, 255, 255]), "row \(y): \(pixel(512, y))")
         }
+    }
+
+    @Test("Translucency includes a bitmap's transparent padding")
+    func bitmapBounds() throws {
+        let pixel = try Self.render(fill: ["solid": Self.p3Blue], layer: ["glass": true],
+                                    group: ["translucency": ["enabled": true, "value": 0.5]],
+                                    imageName: "shape.png")
+        #expect(Self.near(pixel(512, 400), [229, 229, 255]), "\(pixel(512, 400))")
+        #expect(Self.near(pixel(512, 588), [202, 202, 255]), "\(pixel(512, 588))")
+    }
+
+    @Test("The thin outer border changes at a solid background's dark threshold", arguments: [
+        ("display-p3:0.19,0.19,0.19,1", 160),
+        ("display-p3:0.2,0.2,0.2,1", 145),
+        ("display-p3:1,1,1,1", 232),
+    ])
+    func border(background: String, apple: Int) throws {
+        let pixel = try Self.render(fill: ["solid": background])
+        #expect(Self.near(pixel(512, 0), [apple, apple, apple]), "\(pixel(512, 0))")
+    }
+
+    @Test("The rim under the conic highlights blends white over the background", arguments: [
+        ("display-p3:0,0,0,1", nil, 20),
+        ("display-p3:0.5,0.5,0.5,1", nil, 138),
+        ("display-p3:0,0,0,1", Appearance.dark, 59),
+    ] as [(String, Appearance?, Int)])
+    func rim(background: String, appearance: Appearance?, apple: Int) throws {
+        let pixel = try Self.render(fill: ["solid": background], appearance: appearance)
+        // The northeast corner is in the stroke and clear of both conic highlights.
+        #expect(Self.near(pixel(963, 60), [apple, apple, apple], within: 1), "\(pixel(963, 60))")
     }
 }

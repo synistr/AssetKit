@@ -108,8 +108,7 @@ enum GlassRender {
                 (p.2 * p.3 + (q.2 * q.3 - p.2 * p.3) * u) * k, a)
     }
 
-    /// Rows `top..<top + height` holding any alpha: a layer's gradient and a group's translucency
-    /// span the drawn shape, not the image around it (actool 27.3).
+    /// An SVG's gradient and translucency span the drawn shape. A bitmap keeps its full rect.
     static func rowBounds(_ a: [Float]) -> (top: Int, height: Int)? {
         var top = n, bottom = -1
         for y in 0..<n {
@@ -527,18 +526,33 @@ enum GlassRender {
         return (stroke, border, a, b)
     }()
 
-    /// Conic strokes are source-over of extended white 1.09961. Draw alphas: light 0.6/0.4,
-    /// dark 0.4/0.25 plus a 0.05 inner stroke. The light black border is system backgrounds only.
-    static func applyRim(_ canvas: inout Image, uncovered: [Float], dark: Bool, systemBackground: Bool) {
+    /// The conic highlights (extended white 1.09961) sit over a white stroke.
+    /// Away from the highlights, actool 27.3 takes black to 20 and mid-gray to 138 in light.
+    static func applyRim(_ canvas: inout Image, uncovered: [Float], dark: Bool, background: IconComposerCompiler.Fill) {
         let rim = rimField
         let (a1, a2): (Float, Float) = dark ? (0.4, 0.25) : (0.6, 0.4)
-        let borderAlpha: Float = dark ? 0.15 : (systemBackground ? 0.12 : 0)
-        let borderColor: Float = dark ? 1 : 0
+        func white(_ color: IconComposerCompiler.IconColor) -> Bool {
+            color.components.dropLast().allSatisfy { $0 == 1 }
+        }
+        let borderAlpha, borderColor: Float
+        if dark {
+            (borderAlpha, borderColor) = (0.15, 1)
+        } else {
+            switch background {
+            case .solid where IconComposerCompiler.isDark(background):
+                (borderAlpha, borderColor) = (0.15, 1)
+            case .solid(let c), .automaticGradient(let c):
+                (borderAlpha, borderColor) = (white(c) ? 0.12 : 0, 0)
+            case .gradient(let a, let b, _):
+                (borderAlpha, borderColor) = (white(a) || white(b) ? 0.12 : 0, 0)
+            }
+        }
         for i in 0..<count {
-            if dark, rim.stroke[i] > 0 {
-                let add = rim.stroke[i] * 0.05
-                canvas.r[i] += add; canvas.g[i] += add; canvas.b[i] += add
-                canvas.a[i] = min(1, canvas.a[i] + add)
+            if rim.stroke[i] > 0 {
+                let a = rim.stroke[i] * (dark ? 0.05 : 0.08)
+                canvas.r[i] += (1 - canvas.r[i]) * a
+                canvas.g[i] += (1 - canvas.g[i]) * a
+                canvas.b[i] += (1 - canvas.b[i]) * a
             }
             for spec in [rim.specA[i] * a1, rim.specB[i] * a2] where spec > 0 {
                 let k = 1 - spec, src = 1.09961 * spec
@@ -588,13 +602,17 @@ enum GlassRender {
         for group in model.groups.reversed() {
             var content = Image()
             var glassImage = Image()
-            var bounds: (Float, Float) = (0, Float(n))
+            var minY = Int.max, maxY = Int.min
             var glass = false
             for layer in group.layers.reversed() {
                 guard let image = images[layer.imageName] else { continue }
                 let rect = C.placedRect(image: image, layer: layer, group: group)
                 let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
                 var placed = place(image, size: (pw, ph), origin: (ox, oy))
+                let rows = layer.vector ? rowBounds(placed.a) : (top: oy, height: ph)
+                guard let rows else { continue }
+                minY = min(minY, rows.top)
+                maxY = max(maxY, rows.top + rows.height)
                 var fill = C.resolveFill(layer.fills, appearance: appearance)
                 if appearance == .dark,
                    let inherited = C.automaticDarkFill(model, layer: layer, lightShape: lightShape(image)) {
@@ -604,11 +622,11 @@ enum GlassRender {
                         for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
                     }
                 }
-                if var fill, let shape = rowBounds(placed.a) {
+                if var fill {
                     if tinted { fill = GlassRender.tinted(fill) }
                     let fillStops = stops(fill)
                     for y in 0..<n {
-                        let c = sample(fillStops, at: (Float(y - shape.top) + 0.5) / Float(shape.height), smooth: true)
+                        let c = sample(fillStops, at: (Float(y - rows.top) + 0.5) / Float(rows.height), smooth: true)
                         for x in 0..<n {
                             let i = y * n + x
                             let a = placed.a[i] * c.3
@@ -635,7 +653,8 @@ enum GlassRender {
                     glass = true
                 }
             }
-            if let shape = rowBounds(content.a) { bounds = (Float(shape.top), Float(shape.height)) }
+            guard minY < maxY else { continue }
+            let bounds = (Float(minY), Float(maxY - minY))
             // No shadow in the icon still draws neutral black plus-darker at 0.05.
             // Explicit layer-color keeps opacity * 0.5. Neutral stays black at opacity * 0.1.
             let colored = group.shadowStyle != 0 && !tinted && group.shadowKind == "layer-color"
@@ -661,9 +680,9 @@ enum GlassRender {
                 let r = boxBlur(canvas.r, sigma: 64), g = boxBlur(canvas.g, sigma: 64), b = boxBlur(canvas.b, sigma: 64)
                 for i in 0..<count where shape.d[i] >= 0 { canvas.r[i] = r[i]; canvas.g[i] = g[i]; canvas.b[i] = b[i] }
             }
-            // Translucency belongs to the glass material: a group without glass stays opaque.
-            let tr = glass ? C.resolveTranslucency(group.translucency, appearance: appearance) : 0
-            over(&canvas, content, mask: tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil)
+            let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
+            let mask = glass && tr > 0 ? translucencyMask(shape.d, translucency: tr, bounds: bounds) : nil
+            over(&canvas, content, mask: mask)
             if glass {
                 let field = sdf(glassImage.a)
                 plusLighterWhite(&canvas, glow(field.d), alpha: glassAlphas.0)
@@ -674,9 +693,8 @@ enum GlassRender {
             }
             for i in 0..<count { covered[i] *= 1 - min(1, content.a[i]) }
         }
-        if appearance != .tinted {
-            let system = fillForRim == nil || fillForRim == C.presetFill("system-light") || fillForRim == C.presetFill("system-dark")
-            applyRim(&canvas, uncovered: covered, dark: appearance == .dark, systemBackground: system)
+        if let fillForRim {
+            applyRim(&canvas, uncovered: covered, dark: appearance == .dark, background: fillForRim)
         }
         var out = [UInt8](repeating: 255, count: count * 4)
         for y in 0..<n {
