@@ -86,6 +86,26 @@ static void render(id d,int mode) {
  if(mode==21)band(d,5,1,1);
  if(mode==22)band(d,2,1,0);
  if(mode==23)band(d,1,1,1);
+ if(mode==24||mode==25||mode==26)draw(d,2,mode-23,1);
+ if(mode==27||mode==28||mode==29) {
+  [d beginLayer];
+  [d beginLayer];
+  float mat[20]={0};mat[18]=1;
+  [d addColorMatrixFilterWithArray:mat];
+  draw(d,1,0,1);
+  [d clipLayerWithAlpha:1 mode:1];
+  draw(d,mode==27?4:2,mode==29?3:0,1);
+  [d drawLayerWithAlpha:1 blendMode:0];
+ }
+ if(mode==30){
+  [d beginLayer];
+  draw(d,4,4,1);
+  band(d,1,.4,1);
+  band(d,2,.25,1);
+  band(d,5,.05,1);
+  draw(d,3,0,.15);
+  [d drawLayerWithAlpha:1 blendMode:0];
+ }
  if(mode==13||mode==14) {
   if(mode==14)draw(d,4,4,1);
   [d beginLayer];

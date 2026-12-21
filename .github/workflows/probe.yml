@@ -40,14 +40,14 @@ jobs:
           sw_vers
           uname -m
           xcrun clang -fobjc-arc -O2 -framework Foundation -framework CoreGraphics probe/observe_primitives.m -o measure
-          mkdir -p out/toolchain out/system
-          otool -L "$lib/RenderBox.framework/RenderBox" | head -15 || true
-          PROBE_RENDERBOX="$lib/RenderBox.framework/RenderBox" ./measure "$PWD/out/toolchain" 14 1 1 0 23 || echo "Asset runtime not available independently"
-          ./measure "$PWD/out/system" 14 1 1 0 23 || echo "Native framework unavailable"
-          test -s out/toolchain/rb14.raw || test -s out/system/rb14.raw
+          mkdir -p out/toolchain
+          PROBE_RENDERBOX="$lib/RenderBox.framework/RenderBox" ./measure "$PWD/out/toolchain" 14 1 1 24 30
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/measure_triangles.m -o inspect
+          ./inspect "$PWD/out" "$PWD/probe/measure_triangles.metal"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: probes
           path: |
             out/*/rb*.raw
+            out/plane*.f32
