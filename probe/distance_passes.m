@@ -48,6 +48,21 @@ static void saveShots(void) {
     }
     [snapshots removeAllObjects];
 }
+static void observeKernel(const void *src,NSUInteger bytes) {
+    if(!src||bytes<39*sizeof(float))return;
+    const float *v=src;
+    if(v[11]!=0.5f||v[12]!=0.5f||!(v[31]>0&&v[31]<.5f))return;
+    float total=0;
+    for(int i=0;i<8;i++){
+        if(!(v[31+i]>=0&&v[31+i]<0.5f))return;
+        total+=v[31+i];
+    }
+    if(fabsf(total-.5f)>.001f)return;
+    printf("FILTER %d %.9g %.9g",snapCount,v[13],v[14]);
+    for(int i=0;i<8;i++)if(v[31+i]>0)
+        printf(" %.9g %.9g %.9g",v[15+2*i],v[16+2*i],v[31+i]);
+    printf("\n");
+}
 @implementation ViewDevice
 + (id)view:(id)d stage:(int)s{
  ViewDevice *o=[ViewDevice alloc];
@@ -63,6 +78,18 @@ static void saveShots(void) {
  NSString *key=NSStringFromSelector(inv.selector);
  int l=level;
 
+ if(l==3&&[key isEqualToString:@"setFragmentBuffer:offset:atIndex:"]){
+    __unsafe_unretained id<MTLBuffer> buf=nil;
+    NSUInteger offset=0,index=0;
+    [inv getArgument:&buf atIndex:2];[inv getArgument:&offset atIndex:3];[inv getArgument:&index atIndex:4];
+    if(!index&&buf&&buf.storageMode!=MTLStorageModePrivate&&buf.contents&&offset<=buf.length)
+        observeKernel((const char*)buf.contents+offset,buf.length-offset);
+ }
+ if(l==3&&[key isEqualToString:@"setFragmentBytes:length:atIndex:"]){
+    const void *buf; NSUInteger bytes,index;
+    [inv getArgument:&buf atIndex:2];[inv getArgument:&bytes atIndex:3];[inv getArgument:&index atIndex:4];
+    if(!index)observeKernel(buf,bytes);
+ }
  [inv invokeWithTarget:base];
  if(l==3 && [key isEqualToString:@"endEncoding"]) {
     if(texOut)takeSnapshot(cmd,texOut);
