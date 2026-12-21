@@ -68,7 +68,93 @@ static void band(id d,int grad,float a,int map) {
  [d drawLayerWithAlpha:a blendMode:0];
  [d restore];
 }
+@interface NSObject(PathProbe)
+- (void)setPath:(CGPathRef)p;
+- (void)addColorMonochromeFilterWithAmount:(float)amt color:(Quad)c bias:(float)bias;
+- (void)addBlurFilterWithRadius:(double)rad;
+- (void)addAlphaMultiplyFilterWithColor:(Quad)c colorSpace:(int)space flags:(unsigned)flags;
+- (void)addDistanceFilterWithZeroDistance:(double)a oneDistance:(double)b scale:(double)s flags:(unsigned)flags;
+- (void)translateByX:(double)x Y:(double)y;
+- (void)clipToRect:(CGRect)r;
+- (void)clipRect:(CGRect)r;
+- (void)setInfinite;
+@end
+static CGRect crop={{212,212},{600,600}};
+static CGPathRef ellipse(int mode) {
+ if(mode==0)return CGPathCreateWithEllipseInRect(crop,NULL);
+ if(mode==3)return CGPathCreateWithRect(crop,NULL);
+ CGMutablePathRef p=CGPathCreateMutable();
+ double h=mode==1?300*(4./3)*(sqrt(2)-1):165.685;
+ CGPathMoveToPoint(p,NULL,812,512);
+ CGPathAddCurveToPoint(p,NULL,812,512+h,512+h,812,512,812);
+ CGPathAddCurveToPoint(p,NULL,512-h,812,212,512+h,212,512);
+ CGPathAddCurveToPoint(p,NULL,212,512-h,512-h,212,512,212);
+ CGPathAddCurveToPoint(p,NULL,512+h,212,812,512-h,812,512);
+ CGPathCloseSubpath(p);
+ return p;
+}
+static void pathdraw(id d,int k,Quad c,int space) {
+ id s=[NSClassFromString(@"RBShape") new],fill=[NSClassFromString(@"RBFill") new];
+ if(k<4) {CGPathRef path=ellipse(k);[s setPath:path];CGPathRelease(path);}
+ else [s setRect:crop];
+ [fill setColor:c colorSpace:space];
+ [d drawShape:s fill:fill alpha:1 blendMode:0];
+}
+static void pathprobe(id d,int num) {
+ if(num<4){pathdraw(d,num,(Quad){1,1,1,1},1);return;}
+ if(num==4||num==5||num==6){
+   if(num==6)draw(d,4,4,1);
+   [d save];
+   if(num==5)[d addColorMonochromeFilterWithAmount:1 color:(Quad){1,1,1,1} bias:0];
+   [d beginLayer];
+   [d beginLayer];
+   pathdraw(d,0,(Quad){1,1,1,1},1);
+   [d clipLayerWithAlpha:1 mode:0];
+   pathdraw(d,4,(Quad){.3,.3,.3,1},3);
+   [d drawLayerWithAlpha:1 blendMode:0];
+   [d restore];return;
+ }
+ if(num==7||num==8||num==9) {
+   [d save]; [d addBlurFilterWithRadius:22.4];
+   [d beginLayer];
+   pathdraw(d,num==7?0:3,(Quad){1,1,1,num==9?.5:1},1);
+   [d drawLayerWithAlpha:1 blendMode:0];
+   [d restore];return;
+ }
+ if(num==10||num==11){
+   if(num==11)[d addColorMonochromeFilterWithAmount:1 color:(Quad){1,1,1,1} bias:0];
+   [d beginLayer];
+   for(int i=0;i<1024;i++) {
+    id s=[NSClassFromString(@"RBShape") new],fill=[NSClassFromString(@"RBFill") new];
+    float q=i/1023.f;
+    [s setRect:CGRectMake(i,0,1,256)];
+    [fill setColor:(Quad){q,q,q,1} colorSpace:1];
+    [d drawShape:s fill:fill alpha:1 blendMode:0];
+    [s setRect:CGRectMake(i,256,1,256)];
+    [fill setColor:(Quad){q,q,q,1} colorSpace:3];
+    [d drawShape:s fill:fill alpha:1 blendMode:0];
+    [s setRect:CGRectMake(i,512,1,256)];
+    [fill setColor:(Quad){q,1-q,.5,1} colorSpace:3];
+    [d drawShape:s fill:fill alpha:1 blendMode:0];
+    [s setRect:CGRectMake(i,768,1,256)];
+    [fill setColor:(Quad){q,.5,1-q,(i%127)/126.f} colorSpace:1];
+    [d drawShape:s fill:fill alpha:1 blendMode:0];
+   }
+   [d drawLayerWithAlpha:1 blendMode:0];return;
+ }
+ if(num==12||num==13||num==14) {
+   if(num==14)[d addColorMonochromeFilterWithAmount:1 color:(Quad){1,1,1,1} bias:0];
+   [d beginLayer];
+   Quad colors[2]={{.999512f,.0189667f,-2.86698e-05f,1},{.00143909f,.94873f,7.77841e-05f,num==12?1:.5f}};
+   id s=[NSClassFromString(@"RBShape") new],fill=[NSClassFromString(@"RBFill") new];
+   [s setRect:rect];
+   [fill setAxialGradientStartPoint:CGPointMake(0,0) endPoint:CGPointMake(1024,0) stopCount:2 colors:colors colorSpace:2 locations:NULL flags:0];
+   [d drawShape:s fill:fill alpha:1 blendMode:0];
+   [d drawLayerWithAlpha:1 blendMode:0];return;
+ }
+}
 static void render(id d,int mode) {
+ if(mode>=31){pathprobe(d,mode-31);return;}
  if(mode<=3)draw(d,mode,0,1);
  if(mode>=4&&mode<=6)draw(d,4,mode-3,1);
  if(mode==7)band(d,0,1,0);

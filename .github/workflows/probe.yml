@@ -41,9 +41,16 @@ jobs:
           uname -m
           xcrun clang -fobjc-arc -O2 -framework Foundation -framework CoreGraphics probe/observe_primitives.m -o measure
           mkdir -p out/toolchain
-          PROBE_RENDERBOX="$lib/RenderBox.framework/RenderBox" ./measure "$PWD/out/toolchain" 14 1 1 24 30
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/measure_triangles.m -o inspect
-          ./inspect "$PWD/out" "$PWD/probe/measure_triangles.metal"
+          PROBE_RENDERBOX="$lib/RenderBox.framework/RenderBox" ./measure "$PWD/out/toolchain" 14 1 1 31 45
+          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/circle_triangles.m -o inspect
+          ./inspect "$PWD/out" "$PWD/probe/circle_triangles.metal"
+      - name: Record layer pixels from synthetic icons
+        run: |
+          python3 probe/observe_layers.py
+          xcrun clang -O2 -fobjc-arc -framework CoreGraphics -framework ImageIO -framework Foundation probe/recordlayers.m -o layers
+          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
+          ./layers "$PWD/out/staged" "$lib" > out/staged/record.txt || { tail -12 out/staged/record.txt | cut -c1-144; exit 1; }
+          grep -E '^catalog |^output ' out/staged/record.txt | head -8 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -51,3 +58,5 @@ jobs:
           path: |
             out/*/rb*.raw
             out/plane*.f32
+            out/staged/*.raw
+            out/staged/record.txt
