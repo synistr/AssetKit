@@ -1,0 +1,27 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "shape.svg",
+          "name": "shape",
+          "glass": false
+        }
+      ],
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  },
+  "fill": {
+    "solid": "display-p3:0.00000,0.00000,0.00000,1.00000"
+  }
+}
