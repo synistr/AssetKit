@@ -1,15 +1,18 @@
 # One-off: compiles the probe icons in probe/ with Apple's actool. Not part of any pull request.
-name: probe
+name: Synthetic icon check
 on:
   push:
-    branches: ["probe/**"]
-    paths: [".github/workflows/probe.yml", "probe/make_probes*.py", "probe/colors.swift"]
+    branches: ["probe/icon-fresh-82"]
+permissions:
+  contents: read
 jobs:
   probe:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Select Xcode 27.3 (27C47)
         run: |
           pick=$(for app in /Applications/Xcode*.app; do
@@ -26,24 +29,16 @@ jobs:
           [ -n "$pick" ] || { echo "::error::Xcode 27C47 unavailable on this runner"; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
           echo "Using $pick"
-      - name: Measure interpolation weights at a single clip edge
-        run: |
-          xcodebuild -version
-          mkdir -p out/affine
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation probe/clip_weight.m -o weights
-          ./weights out/affine/weight.bin
-      - name: Compare vector layers and lighting using shared textures
-        if: always()
-        run: |
-          xcrun clang -O2 -fobjc-arc -framework Metal -framework CoreGraphics -framework ImageIO -framework Foundation probe/distance_passes.m -o distance
-          lib="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/System/AssetRuntime/System/Library/PrivateFrameworks"
-          python3 probe/make_probes54.py "$lib"
+      - name: Compile synthetic icons with actool
+        working-directory: probe/fresh82
+        run: python3 run.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: probes
+          name: fresh-icons
           retention-days: 5
+          if-no-files-found: error
           path: |
-            out/affine/weight.bin
-            out/heaps/*/notes.txt
-            out/heaps/*/stage-*.raw
+            probe/fresh82/out/manifest.json
+            probe/fresh82/out/*/Assets.car
+            probe/fresh82/out/*/actool.log
