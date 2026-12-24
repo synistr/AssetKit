@@ -537,6 +537,7 @@ public enum IconComposerCompiler {
         /// An automatic dark fill paints the interior even for fill="none".
         var darkMask: [UInt8]?
         var tintedPixels: [Pixel]?
+        var drawing: SVGPaints.Drawing?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -565,6 +566,7 @@ public enum IconComposerCompiler {
         }
         var image = try rasterize(svg.raster)
         image.lightShape = svg.light
+        image.drawing = svg.drawing
         if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
         if needsTint, let tinted = svg.tinted { image.tintedPixels = try rasterize(tinted).pixels }
         return image
@@ -598,7 +600,7 @@ public enum IconComposerCompiler {
     /// Renders the 1024 px pre-render for one appearance as opaque BGRA, following
     /// IconRendering's display list (GlassRender).
     static func render(model: IconModel, images: [String: LoadedImage], appearance: Appearance?) -> [UInt8] {
-        GlassRender.render(model: model, images: images, appearance: appearance)
+        GlassRender.render(model: model, images: images, appearance: appearance).bgra
     }
 
     // MARK: - Compilation
@@ -836,20 +838,37 @@ public enum IconComposerCompiler {
         let idioms = input.platform == "macosx" ? [] : input.idioms.map { Idiom(rawValue: $0) ?? .universal }
         var iconRenditions: [Rendition] = []
         var lightPixels: [UInt8] = []
+        var distances = IconDistance.Cache()
         for appearance in input.platform == "macosx" ? [] : appearances {
-            let pixels = render(model: model, images: images, appearance: appearance)
+            let rendered = GlassRender.render(model: model, images: images, appearance: appearance, distances: &distances)
+            let pixels = rendered.bgra
             if appearance == nil { lightPixels = pixels }
             let renditionTag = renditionUUIDTag(name: input.name, appearance: appearance, pixels: pixels)
+            var body = BitmapBody(
+                width: UInt32(canvasSide), height: UInt32(canvasSide),
+                pixelsBGRA: pixels, colorSpaceID: 1, kind: .appIcon,
+                renditionName: "\(input.name)1024x1024_\(appearanceNameTag(appearance))_\(renditionTag).png")
+            if rendered.gray16 != nil, let gray = PNGSource.grayAlpha(premultipliedBGRA: pixels) {
+                body.pixelsBGRA = gray
+                body.pixelFormat = .gray8
+                body.colorSpaceID = 2
+            }
             for idiom in idioms {
                 iconRenditions.append(Rendition(
                     name: input.name, idiom: idiom, scale: .x1,
                     appearance: appearance,
                     iconComposerSource: true, iconIndex: 1,
-                    body: .bitmap(BitmapBody(
-                        width: UInt32(canvasSide), height: UInt32(canvasSide),
-                        pixelsBGRA: pixels, colorSpaceID: 1, kind: .appIcon,
-                        renditionName:
-                            "\(input.name)1024x1024_\(appearanceNameTag(appearance))_\(renditionTag).png"))))
+                    body: .bitmap(body)))
+                if let gray16 = rendered.gray16 {
+                    var wide = body
+                    wide.pixelsBGRA = gray16
+                    wide.pixelFormat = .gray16
+                    wide.colorSpaceID = 6
+                    iconRenditions.append(Rendition(
+                        name: input.name, idiom: idiom, scale: .x1,
+                        appearance: appearance, gamut: .displayP3,
+                        iconComposerSource: true, iconIndex: 1, body: .bitmap(wide)))
+                }
             }
         }
         var multiSizedRenditions: [Rendition] = []

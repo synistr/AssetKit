@@ -32,6 +32,7 @@ enum SVGPaints {
         var raster: Data
         var darkMask: Data?
         var tinted: Data?
+        var drawing: Drawing?
     }
 
     static func isLight(_ data: Data) -> Bool { layer(data).light }
@@ -56,6 +57,7 @@ enum SVGPaints {
         index(root)
         let walk = Walk(ids: ids, sheet: StyleSheet(css))
         let light = walk.colors(root).allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
+        let drawing = drawing(root, walk: walk)
         var changes = false
         for symbol in root.children where symbol.name == "symbol" {
             // A top-level symbol draws in place even without a use.
@@ -83,7 +85,387 @@ enum SVGPaints {
         prepare(root)
         return Layer(light: light, raster: changes ? root.svg() : data,
                      darkMask: needsMask ? root.svg(mask: true) : nil,
-                     tinted: needsTint ? root.svg(tinted: true) : nil)
+                     tinted: needsTint ? root.svg(tinted: true) : nil, drawing: drawing)
+    }
+
+    /// Preserve vector paint and coverage until the layer has been composited.
+    /// Flattening to 8-bit straight RGBA here would quantize opacity twice.
+    struct Drawing {
+        let viewBox: SIMD4<Float>
+        let elements: [Element]
+        var includesReference = false
+
+        enum Element {
+            case shape(Shape)
+            case group([Element], opacity: Float)
+            case masked([Element], mask: [Element], alpha: Bool)
+        }
+
+        struct Shape {
+            let frame: SIMD4<Float>
+            let ellipse: Bool
+            let paint: Paint?
+            var strokeWidth: Float = 0
+            var path: IconPath?
+            var stroke: IconStroke?
+        }
+
+        enum Paint {
+            case solid(SIMD4<Float>)
+            case gradient(Gradient)
+            case bitmap(Bitmap)
+            case pattern(Pattern)
+        }
+
+        struct Pattern {
+            let tile: SIMD4<Float>
+            let rect: SIMD4<Float>
+            let color: SIMD4<Float>
+        }
+
+        struct Bitmap {
+            let width, height: Int
+            let pixels: [IconComposerCompiler.Pixel]
+            let opacity: Float
+        }
+
+        struct Gradient {
+            var start, end: SIMD2<Float>
+            var stops: [Stop]
+            var radial = false
+            var units: SIMD2<Float> = .one
+        }
+
+        struct Stop {
+            let offset: Float
+            let linear: SIMD3<Float>
+            let alpha: Float
+        }
+    }
+
+    private static func drawing(_ root: Node, walk: Walk) -> Drawing? {
+        func length(_ raw: String?) -> Float? {
+            guard var raw else { return nil }
+            if raw.hasSuffix("px") { raw.removeLast(2) }
+            guard let n = Float(raw), n.isFinite else { return nil }
+            return n
+        }
+        let view: SIMD4<Float>
+        if let box = root.attributes["viewBox"] {
+            let values = box.split { $0 == "," || $0.isWhitespace }.compactMap { length(String($0)) }
+            guard values.count == 4 else { return nil }
+            view = SIMD4(values[0], values[1], values[2], values[3])
+        } else {
+            guard let w = length(root.attributes["width"]), let h = length(root.attributes["height"]) else { return nil }
+            view = SIMD4(0, 0, w, h)
+        }
+        guard view.z > 0, view.w > 0, root.attributes["preserveAspectRatio"] == nil else { return nil }
+        func fraction(_ raw: String) -> Float? {
+            if raw.hasSuffix("%") { return length(String(raw.dropLast())).map { $0 / 100 } }
+            return length(raw)
+        }
+        func gradient(_ node: Node, frame: SIMD4<Float>) -> Drawing.Gradient? {
+            var attributes: [String: String] = [:]
+            var stops = [Drawing.Stop]()
+            var seen = Set<ObjectIdentifier>()
+            var next: Node? = node
+            while let g = next, seen.insert(ObjectIdentifier(g)).inserted {
+                guard g.name == node.name, ["linearGradient", "radialGradient"].contains(g.name) else { return nil }
+                attributes.merge(g.attributes) { first, _ in first }
+                if stops.isEmpty {
+                    for child in g.children where child.name == "stop" {
+                        let style = walk.properties(child)
+                        guard let t = fraction(child.attributes["offset"] ?? "0"),
+                              let a = fraction(style["stop-opacity"] ?? child.attributes["stop-opacity"] ?? "1"),
+                              let rgb = linearStop(style["stop-color"] ?? "black") else { return nil }
+                        let offset = max(stops.last?.offset ?? 0, min(t, 1))
+                        stops.append(.init(offset: offset, linear: rgb, alpha: GlassRender.sat(a)))
+                    }
+                }
+                next = walk.reference(g.attributes["href"] ?? g.attributes["xlink:href"])
+            }
+            guard !stops.isEmpty, attributes["gradientTransform"] == nil,
+                  (attributes["spreadMethod"] ?? "pad") == "pad" else { return nil }
+            let user = attributes["gradientUnits"] == "userSpaceOnUse"
+            func coordinate(_ key: String, _ axis: Int, _ fallback: String) -> Float? {
+                let raw = attributes[key] ?? fallback
+                guard let v = fraction(raw) else { return nil }
+                if user && !raw.hasSuffix("%") { return v }
+                let box = user ? view : frame
+                return box[axis] + v * box[axis + 2]
+            }
+            if node.name == "radialGradient" {
+                guard attributes["fx"] == nil, attributes["fy"] == nil, attributes["fr"] == nil,
+                      let cx = coordinate("cx", 0, "50%"), let cy = coordinate("cy", 1, "50%"),
+                      let r = fraction(attributes["r"] ?? "50%"), r > 0 else { return nil }
+                let center = SIMD2(cx, cy)
+                let radii: SIMD2<Float>
+                if user {
+                    let diagonal = sqrtf((view.z * view.z + view.w * view.w) * 0.5)
+                    let relative = attributes["r"]?.hasSuffix("%") ?? true
+                    radii = .init(repeating: relative ? diagonal * r : r)
+                } else {
+                    radii = SIMD2(frame.z, frame.w) * r
+                }
+                return Drawing.Gradient(start: center, end: center + radii, stops: stops, radial: true)
+            }
+            guard let x1 = coordinate("x1", 0, "0"), let y1 = coordinate("y1", 1, "0"),
+                  let x2 = coordinate("x2", 0, "100%"), let y2 = coordinate("y2", 1, "0") else { return nil }
+            return Drawing.Gradient(start: SIMD2(x1, y1), end: SIMD2(x2, y2), stops: stops,
+                                    units: user ? .one : SIMD2(frame.z, frame.w))
+        }
+        var elements = [Drawing.Element]()
+        var includesReference = false
+        var references = Set<ObjectIdentifier>()
+        func visit(_ node: Node, parent: Walk.Inherited, fillOpacity: Float, into output: inout [Drawing.Element],
+                   insideMask: Bool = false) -> Bool {
+            let attributes = node.attributes
+            let style = walk.properties(node)
+            let own = walk.inherit(node, parent)
+            func value(_ key: String) -> String? { style[key] ?? attributes[key] }
+            for key in ["transform", "filter", "mix-blend-mode"] where value(key) != nil {
+                return false
+            }
+            if !insideMask, let mask = value("mask"), mask != "none" {
+                guard let target = walk.reference(mask), target.name == "mask",
+                      (target.attributes["maskContentUnits"] ?? "userSpaceOnUse") == "userSpaceOnUse",
+                      ["x", "y", "width", "height", "transform"].allSatisfy({ target.attributes[$0] == nil }),
+                      references.insert(ObjectIdentifier(target)).inserted else { return false }
+                defer { references.remove(ObjectIdentifier(target)) }
+                let inherited = walk.inherit(target, .init())
+                var source = [Drawing.Element](), matte = [Drawing.Element]()
+                guard visit(node, parent: parent, fillOpacity: fillOpacity, into: &source, insideMask: true),
+                      target.children.allSatisfy({ visit($0, parent: inherited, fillOpacity: 1, into: &matte) })
+                else { return false }
+                let alpha = (walk.properties(target)["mask-type"] ?? target.attributes["mask-type"]) == "alpha"
+                output.append(.masked(source, mask: matte, alpha: alpha))
+                return true
+            }
+            if value("clip-path") != nil && node.name != "rect" { return false }
+            switch node.name {
+            case "defs", "style", "title", "desc", "metadata", "linearGradient", "radialGradient",
+                 "pattern", "mask", "clipPath", "marker", "a", "switch":
+                return true
+            case "svg", "g", "use", "symbol":
+                guard let opacity = fraction(value("opacity") ?? "1") else { return false }
+                var inherited = fillOpacity
+                if let raw = value("fill-opacity") {
+                    guard let alpha = fraction(raw) else { return false }
+                    inherited = GlassRender.sat(alpha)
+                }
+                let children: [Node]
+                if node.name == "use" {
+                    guard let target = walk.reference(attributes["href"] ?? attributes["xlink:href"]),
+                          length(value("x") ?? "0") == 0, length(value("y") ?? "0") == 0 else { return false }
+                    if target.name == "svg" {
+                        includesReference = true
+                        return true
+                    }
+                    guard references.insert(ObjectIdentifier(node)).inserted else { return false }
+                    children = [target]
+                } else {
+                    children = node.children
+                }
+                defer { if node.name == "use" { references.remove(ObjectIdentifier(node)) } }
+                let viewport = node !== root && node.name == "svg"
+                if !viewport && opacity >= 1 {
+                    return children.allSatisfy { visit($0, parent: own, fillOpacity: inherited, into: &output) }
+                }
+                var group = [Drawing.Element]()
+                guard children.allSatisfy({ visit($0, parent: own, fillOpacity: inherited, into: &group) }) else { return false }
+                if viewport {
+                    guard value("viewBox") == nil, length(value("x") ?? "0") == 0, length(value("y") ?? "0") == 0,
+                          let width = length(value("width")), let height = length(value("height")) else { return false }
+                    for child in group {
+                        guard case .shape(let shape) = child else { return false }
+                        let r = shape.frame, d = shape.strokeWidth / 2
+                        guard r.x >= d, r.y >= d, r.x + r.z + d <= width, r.y + r.w + d <= height else { return false }
+                    }
+                    if opacity >= 1 {
+                        output.append(contentsOf: group)
+                        return true
+                    }
+                }
+                if !group.isEmpty { output.append(.group(group, opacity: max(0, opacity))) }
+                return true
+            case "image":
+                guard let link = attributes["href"] ?? attributes["xlink:href"],
+                      link.hasPrefix("data:image/png;base64,"),
+                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
+                      let w = length(value("width")), let h = length(value("height")),
+                      let opacity = fraction(value("opacity") ?? "1"),
+                      let png = Data(base64Encoded: String(link.dropFirst("data:image/png;base64,".count))),
+                      let image = try? IconComposerCompiler.decodePNG(png) else { return false }
+                guard w > 0, h > 0 else { return true }
+                let fit = value("preserveAspectRatio") ?? "xMidYMid meet"
+                guard ["xMidYMid", "xMidYMid meet", "none"].contains(fit) else { return false }
+                let scale = min(w / Float(image.width), h / Float(image.height))
+                let dw = fit == "none" ? w : scale * Float(image.width)
+                let dh = fit == "none" ? h : scale * Float(image.height)
+                let r = SIMD4(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+                let texture = Drawing.Bitmap(width: image.width, height: image.height, pixels: image.pixels,
+                                             opacity: GlassRender.sat(opacity))
+                output.append(.shape(.init(frame: r, ellipse: false, paint: .bitmap(texture))))
+                return true
+            case "rect", "circle", "ellipse", "line", "text", "polygon", "polyline", "path": break
+            default: return false
+            }
+            let frame: SIMD4<Float>
+            var path: IconPath?
+            var stroke: IconStroke?
+            if node.name == "text" {
+                guard own.stroke == "none", value("text-anchor") == nil, value("dx") == nil, value("dy") == nil,
+                      value("font-weight") == nil, value("font-style") == nil,
+                      ["serif", "Times New Roman", "Times"].contains(value("font-family") ?? "serif"),
+                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
+                      let size = length(value("font-size") ?? "16"),
+                      node.children.allSatisfy({ $0.name == "tspan" && $0.children.isEmpty &&
+                          $0.attributes.keys.allSatisfy { $0 == "fill" || $0 == "stroke" } }) else { return false }
+                let string = node.text + node.children.map { $0.text + $0.tail }.joined()
+                guard let outline = IconText.outline(string, origin: SIMD2(x, y), size: size, family: value("font-family") ?? "serif"),
+                      let r = outline.frame else { return false }
+                path = outline
+                // Include one sampling pixel plus the maximum growth of the
+                // glyph on each axis. These bounds drive the glass gradient.
+                let dilation = min(0.3, size * 0.0158)
+                let xInset = 1 + dilation, yInset = 1 + 2 * dilation
+                frame = SIMD4(r.x - xInset, r.y - yInset, r.z + 2 * xInset, r.w + 2 * yInset)
+            } else if ["line", "polygon", "polyline", "path"].contains(node.name) {
+                guard (value("fill-rule") ?? "nonzero") == "nonzero" else { return false }
+                let points: [SIMD2<Float>]?
+                var closed = node.name == "polygon"
+                if node.name == "line" {
+                    guard let x = length(value("x1") ?? "0"), let y = length(value("y1") ?? "0"),
+                          let u = length(value("x2") ?? "0"), let v = length(value("y2") ?? "0") else { return false }
+                    points = [.init(x, y), .init(u, v)]
+                } else {
+                    let isPath = node.name == "path"
+                    guard let raw = value(isPath ? "d" : "points"),
+                          let parsed = IconPath.parse(raw, commands: isPath) else { return false }
+                    points = parsed.points
+                    closed = closed || parsed.closed
+                    if parsed.points == nil || (parsed.points?.count ?? 0) > 2 { path = parsed.fill }
+                }
+                if let points, points.count < 2 { return true }
+                if own.stroke != "none" {
+                    guard let points, value("stroke-dasharray") == nil, value("vector-effect") == nil,
+                          (value("stroke-linecap") ?? "butt") == "butt", (value("stroke-linejoin") ?? "miter") == "miter",
+                          let width = length(own.strokeWidth ?? "1"), let limit = length(value("stroke-miterlimit") ?? "4"),
+                          let line = IconStroke(points: points, width: width, closed: closed, miterLimit: limit) else { return false }
+                    stroke = line
+                }
+                if let path, let bounds = path.fillFrame {
+                    frame = bounds
+                } else if let stroke {
+                    frame = stroke.frame
+                } else {
+                    return true
+                }
+            } else if node.name == "rect" {
+                guard value("rx") == nil, value("ry") == nil,
+                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
+                      let w = length(value("width")), let h = length(value("height")) else { return false }
+                if let clip = value("clip-path") {
+                    guard let def = walk.reference(clip), def.name == "clipPath",
+                          def.attributes["transform"] == nil, def.attributes["clipPathUnits"] != "objectBoundingBox",
+                          def.children.count == 1, let box = def.children.first, box.name == "rect",
+                          box.attributes["transform"] == nil, box.attributes["rx"] == nil, box.attributes["ry"] == nil,
+                          own.stroke == "none", !own.fill.hasPrefix("url("),
+                          let u = length(box.attributes["x"] ?? "0"), let v = length(box.attributes["y"] ?? "0"),
+                          let cw = length(box.attributes["width"]), let ch = length(box.attributes["height"]) else { return false }
+                    let left = max(x, u), top = max(y, v)
+                    frame = SIMD4(left, top, min(x + w, u + cw) - left, min(y + h, v + ch) - top)
+                } else {
+                    frame = SIMD4(x, y, w, h)
+                }
+            } else {
+                guard let cx = length(value("cx") ?? "0"), let cy = length(value("cy") ?? "0"),
+                      let rx = length(value("rx") ?? value("r")), let ry = length(value("ry") ?? value("r")) else {
+                    return false
+                }
+                frame = SIMD4(cx - rx, cy - ry, 2 * rx, 2 * ry)
+            }
+            guard frame.z > 0, frame.w > 0 else { return true }
+            guard let opacity = fraction(value("opacity") ?? "1") else { return false }
+            func paint(_ raw: String, alpha: Float, stroke: Bool = false) -> Drawing.Paint? {
+                if raw == "none" { return nil }
+                let src = raw.lowercased() == "currentcolor" ? own.color ?? "black" : raw
+                let fill = !stroke && walk.unsupportedFill(src) ? "black" : src
+                if fill.hasPrefix("url("), let target = walk.reference(fill) {
+                    if target.name == "pattern" {
+                        let tile = target.attributes
+                        guard tile["patternUnits"] == "userSpaceOnUse", tile["patternTransform"] == nil,
+                              (tile["patternContentUnits"] ?? "userSpaceOnUse") == "userSpaceOnUse",
+                              tile["viewBox"] == nil, target.children.count == 1,
+                              let box = target.children.first, box.name == "rect",
+                              let x = length(tile["x"] ?? "0"), let y = length(tile["y"] ?? "0"),
+                              let w = length(tile["width"]), w > 0, let h = length(tile["height"]), h > 0,
+                              references.insert(ObjectIdentifier(target)).inserted else { return nil }
+                        defer { references.remove(ObjectIdentifier(target)) }
+                        var items = [Drawing.Element]()
+                        guard visit(box, parent: walk.inherit(target, .init()), fillOpacity: 1, into: &items),
+                              items.count == 1, case .shape(let cell) = items[0],
+                              case .solid(var color) = cell.paint else { return nil }
+                        color.w *= GlassRender.sat(opacity) * GlassRender.sat(alpha)
+                        return .pattern(.init(tile: SIMD4(x, y, w, h), rect: cell.frame, color: color))
+                    }
+                    if target.name.hasSuffix("Gradient"), target.children.isEmpty,
+                       target.attributes["href"] == nil, target.attributes["xlink:href"] == nil {
+                        return .solid(.zero)
+                    }
+                    guard opacity == 1, alpha == 1, let ramp = gradient(target, frame: frame) else { return nil }
+                    return .gradient(ramp)
+                }
+                var paintAlpha: Float = 1
+                if fill.contains("/") || fill.lowercased().hasPrefix("rgba") || fill.lowercased().hasPrefix("hsla") {
+                    guard fill.hasSuffix(")"),
+                          let channel = fill.dropLast().split(whereSeparator: { $0 == "/" || $0 == "," }).last,
+                          let a = fraction(channel.trimmingCharacters(in: .whitespaces)) else { return nil }
+                    paintAlpha = GlassRender.sat(a)
+                }
+                guard !(fill.hasPrefix("#") && [5, 9].contains(fill.count)),
+                      let solid = color(fill, byteHue: true), solid.components.allSatisfy(\.isFinite) else { return nil }
+                let c = solid.components.map(Float.init)
+                var rgb = (c[0], c[1], c[2])
+                if solid.colorSpaceID == 3 { rgb = GlassRender.convert(rgb, GlassRender.p3ToSRGB) }
+                let h = IconColorPipeline.half
+                let a = GlassRender.sat(opacity) * GlassRender.sat(alpha) * paintAlpha
+                return .solid(SIMD4(h(rgb.0), h(rgb.1), h(rgb.2), h(a)))
+            }
+            if let line = stroke {
+                guard let amount = fraction(own.strokeOpacity ?? "1"),
+                      let color = paint(own.stroke, alpha: amount, stroke: true) else { return false }
+                if let path {
+                    guard let alpha = fraction(value("fill-opacity") ?? String(fillOpacity)) else { return false }
+                    let fill = paint(own.fill, alpha: alpha)
+                    guard own.fill == "none" || fill != nil else { return false }
+                    output.append(.shape(.init(frame: frame, ellipse: false, paint: fill, path: path)))
+                }
+                output.append(.shape(.init(frame: line.frame, ellipse: false, paint: color, stroke: line)))
+                return true
+            }
+            var alpha = fillOpacity
+            if let raw = value("fill-opacity") {
+                guard let a = fraction(raw) else { return false }
+                alpha = a
+            }
+            let fill = paint(own.fill, alpha: alpha)
+            guard own.fill == "none" || fill != nil else { return false }
+            let ellipse = node.name == "circle" || node.name == "ellipse"
+            output.append(.shape(.init(frame: frame, ellipse: ellipse, paint: fill, path: path)))
+            if own.stroke != "none" {
+                guard value("stroke-dasharray") == nil, value("vector-effect") == nil,
+                      (value("stroke-linejoin") ?? "miter") == "miter",
+                      let width = length(own.strokeWidth ?? "1"), width >= 0 else { return false }
+                guard width > 0 else { return true }
+                guard let amount = fraction(own.strokeOpacity ?? "1"),
+                      let stroke = paint(own.stroke, alpha: amount, stroke: true) else { return false }
+                output.append(.shape(.init(frame: frame, ellipse: ellipse, paint: stroke, strokeWidth: width)))
+            }
+            return true
+        }
+        guard visit(root, parent: .init(), fillOpacity: 1, into: &elements) else { return nil }
+        return Drawing(viewBox: view, elements: elements, includesReference: includesReference)
     }
 
     // MARK: - Document
@@ -176,6 +558,8 @@ enum SVGPaints {
             var fill = "black"
             var stroke = "none"
             var color: String?
+            var strokeWidth: String?
+            var strokeOpacity: String?
         }
 
         func colors(_ root: Node) -> [Color] {
@@ -206,7 +590,8 @@ enum SVGPaints {
                 return value == "inherit" ? inherited : value
             }
             return Inherited(fill: value("fill", parent.fill) ?? "black", stroke: value("stroke", parent.stroke) ?? "none",
-                             color: value("color", parent.color))
+                             color: value("color", parent.color), strokeWidth: value("stroke-width", parent.strokeWidth),
+                             strokeOpacity: value("stroke-opacity", parent.strokeOpacity))
         }
 
         /// The element "#id" (or "url(#id)") names.
@@ -221,11 +606,23 @@ enum SVGPaints {
             var out = sheet.declarations(for: node)
             // Stops use presentation attributes and inline style only.
             if node.name == "stop" { out.removeValue(forKey: "stop-color") }
-            for key in ["fill", "stroke", "color", "stop-color"] {
+            for key in ["fill", "stroke", "color", "stop-color", "stroke-width", "stroke-opacity"] {
                 if let value = node.attributes[key] { out[key] = value.trimmingCharacters(in: .whitespaces) }
             }
             if let style = node.attributes["style"] { out.merge(StyleSheet.declarations(style)) { $1 } }
             return out
+        }
+
+        // The lightness check can accept a color that the renderer paints
+        // black, e.g. #ffffff00. Apply the same rule to both drawing paths.
+        func unsupportedFill(_ value: String) -> Bool {
+            let lower = value.lowercased()
+            if lower.allSatisfy(\.isLetter), !["none", "currentcolor", "inherit"].contains(lower) {
+                return SVGPaints.namedColors[lower] == nil
+            }
+            return (lower.hasPrefix("color(") && lower.contains("/"))
+                || (lower.hasPrefix("#") && [5, 9].contains(lower.count))
+                || (lower.hasPrefix("url(") && reference(value) == nil)
         }
 
         /// A sheet cannot override a presentation attribute in Icon Composer.
@@ -249,11 +646,7 @@ enum SVGPaints {
                 let draw: String
                 if lower.hasPrefix("color(") || lower.hasPrefix("hsl(") {
                     draw = SVGPaints.rasterColor(lower) ?? value
-                } else if key == "fill", lower == "transparent" || lower == "rebeccapurple"
-                            || (lower.hasPrefix("#") && [5, 9].contains(lower.count))
-                            || (lower.hasPrefix("url(") && reference(value) == nil) {
-                    // Unsupported fills draw black, even when the lightness
-                    // check accepts the color (e.g. #ffffff00).
+                } else if key == "fill", unsupportedFill(value) {
                     draw = "black"
                 } else {
                     draw = value
@@ -430,27 +823,18 @@ enum SVGPaints {
         return "rgb(\(byte(c.x)),\(byte(c.y)),\(byte(c.z)))"
     }
 
-    /// SVG gradient stops tint in linear light before interpolation. For
-    /// sRGB stops actool limits the green channel near the gamut boundary.
-    /// The lower bound comes from the red and blue swatches in the 27.3
-    /// stops probe. The corresponding upper bound preserves neutral white.
-    private static func stopColor(_ value: String) -> SIMD4<Double>? {
+    private static func linearStop(_ value: String) -> SIMD3<Float>? {
         guard !value.contains("/"), !value.lowercased().hasPrefix("rgba"), !value.lowercased().hasPrefix("hsla"),
               let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
         let c = color.components.map(Float.init)
-        var r = GlassRender.toLinear(c[0]), g = GlassRender.toLinear(c[1]), b = GlassRender.toLinear(c[2])
-        if color.colorSpaceID == 3 {
-            let m = GlassRender.p3ToSRGB
-            let rgb = (m[0] * r + m[1] * g + m[2] * b, m[3] * r + m[4] * g + m[5] * b,
-                       m[6] * r + m[7] * g + m[8] * b)
-            (r, g, b) = rgb
-        } else {
-            let low = 0.0193 * r + 0.0326 * b
-            g = min(max(g, low), low + 0.9481)
-        }
-        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        func gamma(_ x: Float) -> Double { Double(GlassRender.toGamma(min(1, max(0, x)))) }
-        return SIMD4(gamma(r), gamma(g), gamma(b), gamma(y))
+        return IconColorPipeline.gradientStop(.init(c[0], c[1], c[2]), displayP3: color.colorSpaceID == 3)
+    }
+
+    private static func stopColor(_ value: String) -> SIMD4<Double>? {
+        guard let c = linearStop(value) else { return nil }
+        let y = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
+        func gamma(_ x: Float) -> Double { Double(GlassRender.toGamma(GlassRender.sat(x))) }
+        return SIMD4(gamma(c.x), gamma(c.y), gamma(c.z), gamma(y))
     }
 
     /// The rasterizer accepts color() without a slash alpha and interprets

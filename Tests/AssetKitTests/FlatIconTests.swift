@@ -54,6 +54,168 @@ struct FlatIconTests {
         zip(pixel, expected).allSatisfy { abs($0 - $1) <= tolerance }
     }
 
+    // FNV-1a over the uncompressed 1024×1024 BGRA bytes of each 27C47
+    // rendition, including the corners, the glass edge and the alpha plane.
+    static func checkRenditions(_ svg: String, background: [String: Any], layer: [String: Any],
+                                shadow: Bool = false, groupOptions: [String: Any] = [:],
+                                expected: [UInt64]) throws {
+        let source = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+        \(svg)
+        </svg>
+        """
+        let image = try C.loadSVG(Data(source.utf8))
+        var item: [String: Any] = ["name": "shape", "image-name": "shape.svg"]
+        item.merge(layer) { $1 }
+        var group: [String: Any] = [
+            "layers": [item],
+            "translucency": ["enabled": shadow, "value": shadow ? 0.5 : 0],
+            "shadow": ["kind": shadow ? "neutral" : "none", "opacity": shadow ? 0.5 : 0],
+        ]
+        group.merge(groupOptions) { $1 }
+        let model = try C.parseModel(["groups": [group], "fill": background])
+        let appearances: [Appearance?] = [nil, .dark, .tinted]
+        try #require(expected.count == appearances.count)
+        for (appearance, reference) in zip(appearances, expected) {
+            let bytes = C.render(model: model, images: ["shape.svg": image], appearance: appearance)
+            try #require(bytes.count == 1024 * 1024 * 4)
+            let digest = bytes.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+            #expect(digest == reference, "Appearance \(String(describing: appearance))")
+        }
+    }
+
+    @Test("Translucent gradients cut through the dark appearance outline")
+    func outlineRenditions() throws {
+        let alphas = [(1.0, 0.5), (0.5, 1.0), (0.1, 1.0), (1.0, 0.1),
+                      (0.1, 0.8), (0.5, 0.2), (1.0, 0.0), (0.0, 1.0)]
+        var gradients = "", rows = ""
+        for (i, pair) in alphas.enumerated() {
+            gradients += ##"""
+            <linearGradient id="g\##(i)">
+              <stop offset="0" stop-color="#ffffff" stop-opacity="\##(pair.0)"/>
+              <stop offset="1" stop-color="#000000" stop-opacity="\##(pair.1)"/>
+            </linearGradient>
+            """##
+            rows += #"<rect y="\#(i * 128)" width="1024" height="128" fill="url(#g\#(i))"/>"#
+        }
+        try Self.checkRenditions(
+            "<defs>\(gradients)</defs>\(rows)",
+            background: ["solid": "srgb:0.2,0.4,0.6,1"], layer: ["glass": false],
+            expected: [0x2dda72dc3d196a38, 0xff6221add0cccccc, 0x155428d6743cc723])
+    }
+
+    @Test("Shadows preserve partial coverage where two primitives meet")
+    func shadowRenditions() throws {
+        let blue = ["solid": Self.p3Blue]
+        try Self.checkRenditions(
+            ##"""
+            <rect x="212" y="212" width="300" height="600" fill="#ffffff"/>
+            <rect x="512" y="212" width="300" height="600" fill="#000000" fill-opacity="0.02"/>
+            """##,
+            background: blue, layer: [:], shadow: true,
+            expected: [0x79963632e57b09d9, 0x968b78e843098e52, 0x9d6685d714ef7a50])
+        try Self.checkRenditions(
+            ##"""
+            <rect x="212" y="212" width="540" height="600" fill="#ffffff"/>
+            <rect x="752" y="212" width="60" height="600" fill="#000000"/>
+            """##,
+            background: blue, layer: [:], shadow: true,
+            expected: [0xd5ecb65095f1d1e8, 0x9ad38f6e333ef520, 0xed3607f86ea25523])
+    }
+
+    @Test("A custom white background lowers both glass highlights")
+    func brightGlassRenditions() throws {
+        try Self.checkRenditions(
+            #"""
+            <rect x="212" y="212" width="300" height="600" fill="white"/>
+            <rect x="512" y="212" width="300" height="600" fill="black"/>
+            """#,
+            background: ["solid": "display-p3:1,1,1,1"], layer: [:], shadow: true,
+            expected: [0xf6a6863303392563, 0x740111d67cb18bb0, 0x16865b149c0b4ab6])
+    }
+
+    @Test("The shadow of a gradient stroke accounts for the inner miter")
+    func miterRenditions() throws {
+        try Self.checkRenditions(
+            ##"""
+            <defs><linearGradient id="g" x1="212" y1="0" x2="812" y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c0c0c0"/>
+            </linearGradient></defs>
+            <rect x="212" y="212" width="600" height="600" fill="#ffffff" stroke="url(#g)" stroke-width="8"/>
+            """##,
+            background: ["solid": Self.p3Blue], layer: [:], shadow: true,
+            expected: [0xee5fdebb4cbb4bbd, 0xb45eca489c1e978f, 0xafb6b1d6702c3a8d])
+    }
+
+    @Test("Glass circles use the projected mask on the padded surface")
+    func clippedGlassRenditions() throws {
+        let black = ["solid": "display-p3:0,0,0,1"]
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="300" fill="#808080"/>"##,
+            background: black, layer: [:],
+            expected: [0xca2522b048866a04, 0x6ab264600f38f3cf, 0x411d9422786b3993])
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="304" fill="#808080"/>"##,
+            background: black, layer: [:],
+            expected: [0xb0401deed092c6d2, 0x3e1818ba7272bf4e, 0x463d9cda234cacef])
+    }
+
+    @Test("Material blur samples the inner texture bounds in each appearance")
+    func materialBlurRenditions() throws {
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="300" fill="#ffffff"/>"##,
+            background: ["solid": Self.p3Blue], layer: [:], shadow: true,
+            groupOptions: [
+                "blur-material-specializations": [["value": 0.3], ["appearance": "dark", "value": 0.6]],
+            ],
+            expected: [0x3e92a63347dfe01b, 0x067466b9e3183395, 0x163aff693d05d62e])
+    }
+
+    @Test("Antialiased fill and stroke ramps preserve half-precision rounding")
+    func primitiveRampRenditions() throws {
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="305" fill="#808080"/>"##,
+            background: ["solid": "display-p3:0,0,0,1"], layer: [:],
+            expected: [0xc7998cdcc2f8993d, 0xcfe0922534388dc0, 0x2caba9b5b5e36ff3])
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#dadada" stroke-width="4"/>"##,
+            background: ["solid": Self.p3Blue], layer: [:], shadow: true,
+            expected: [0x1e5d07a181776f3b, 0x04af44253a8b17cf, 0xe8c8b896df0df8bb])
+    }
+
+    @Test("A polyline is painted through the fractional bounds of its mask")
+    func polylineRenditions() throws {
+        try Self.checkRenditions(
+            ##"<polyline points="212,212 812,512 212,812" stroke="#ffffff" stroke-width="40"/>"##,
+            background: ["solid": Self.p3Blue], layer: [:], shadow: true,
+            expected: [0x0569016139b852dc, 0x92bb798ef27e2da7, 0x685a8c6a727b8290])
+    }
+
+    @Test("A wide circular stroke preserves the inner contour and its shadow")
+    func circularStrokeRenditions() throws {
+        try Self.checkRenditions(
+            ##"<circle cx="512" cy="512" r="300" fill="none" stroke="#dadada" stroke-width="40"/>"##,
+            background: ["solid": Self.p3Blue], layer: [:], shadow: true,
+            expected: [0xa9c47c7a280c84c6, 0x764cdca74cd7825d, 0x3dbfac706af3c7d2])
+    }
+
+    @Test("The full glass square matches all three actool appearances")
+    func glassRenditions() throws {
+        try Self.checkRenditions(
+            ##"<rect x="212" y="212" width="600" height="600" fill="#808080"/>"##,
+            background: ["solid": "display-p3:0,0,0,1"], layer: [:],
+            expected: [0x30f5e9606a47f491, 0xb9ec9718beb54fd4, 0x88f2fadd666b73bd])
+    }
+
+    @Test("A layer gradient matches every pixel of the Display P3 and tinted renditions")
+    func gradientRenditions() throws {
+        try Self.checkRenditions(
+            #"<rect x="212" y="212" width="600" height="600" fill="white"/>"#,
+            background: ["solid": "display-p3:1,1,1,1"],
+            layer: ["glass": false, "fill": ["linear-gradient": [Self.p3Red, Self.p3Green]]],
+            expected: [0x02024609cd23f607, 0x761804ebedef837c, 0x65bbf0c7fbb236b2])
+    }
+
     @Test("Group blends use source coverage before compositing onto the background", arguments: [
         ("overlay", [65, 92, 123]), ("soft-light", [63, 96, 135]), ("hard-light", [112, 92, 108]),
         ("plus-darker", [25, 25, 52]), ("plus-lighter", [153, 153, 179]),
