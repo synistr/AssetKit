@@ -110,6 +110,50 @@ struct SVGDrawingTests {
     ])
     func ignored(_ row: Row) throws {
         #expect(try Self.difference(Self.draw(row.body), Self.draw(row.other)) == 0)
+        #expect(try Self.isSameForLibrsvg(row))
+    }
+
+    /// Whether librsvg draws both the same if something else needs it.
+    private static func isSameForLibrsvg(_ row: Row) throws -> Bool {
+        let images = try [row.body, row.other].map { try C.loadSVG(svg($0 + #"<path d="M60 60H64V64Z" transform="scale(1)"/>"#)) }
+        try #require(images.allSatisfy { $0.drawing == nil })
+        return zip(images[0].pixels, images[1].pixels).allSatisfy { $0.r == $1.r && $0.g == $1.g && $0.b == $1.b && $0.a == $1.a }
+    }
+
+    @Test("Opacities and lengths are CoreSVG's in librsvg, too", arguments: [
+        Row("nested opacity", ##"<g opacity="0.5"><rect width="40" height="40" fill="#f80" opacity="0.5"/></g>"##,
+            ##"<g opacity="0.5"><rect width="40" height="40" fill="#f80" fill-opacity="0.25"/></g>"##),
+        Row("nested fill opacity", ##"<g fill-opacity="0.5"><rect width="40" height="40" fill="#f80" fill-opacity="0.5"/></g>"##,
+            ##"<rect width="40" height="40" fill="#f80" fill-opacity="0.25"/>"##),
+        Row("opacity where the fill was set", ##"<g fill="#f80"><rect width="40" height="40" fill-opacity="0.5"/></g>"##,
+            ##"<rect width="40" height="40" fill="#f80"/>"##),
+        Row("opacity in percent", ##"<rect width="40" height="40" opacity="50%"/>"##, ##"<rect width="40" height="40"/>"##),
+        Row("inches and centimeters", #"<rect x="0.1in" y="1 mm" width="1cm" height="0.5 IN"/>"#,
+            #"<rect x="7.2" y="2.834646" width="28.346457" height="36"/>"#),
+        Row("line in a style", ##"<path d="M8 32H56" stroke="#fff" style="stroke-width:2em"/>"##,
+            ##"<path d="M8 32H56" stroke="#fff" stroke-width="2"/>"##),
+    ])
+    func normalized(_ row: Row) throws {
+        #expect(try Self.difference(Self.draw(row.body), Self.draw(row.other)) < 0.001)
+        #expect(try Self.isSameForLibrsvg(row))
+    }
+
+    @Test("librsvg draws a small SVG at the size of its layer")
+    func enlarged() throws {
+        let data = Self.svg(#"<path d="M8 8H56V56H8Z" transform="scale(1)"/>"#)
+        let image = try C.loadSVG(data, scale: 10)
+        #expect(image.width == 64)
+        for (scale, side) in [(10, 640), (1e30, 2048), (1e-30, 1)] as [(Double, Int)] {
+            let raster = try #require(C.loadSVG(data, scale: scale).raster)
+            #expect(raster == (side, side))
+        }
+        let model = try C.parseModel(["fill": ["solid": FlatIconTests.p3Yellow], "groups": [[
+            "layers": [["image-name": "a.svg", "glass": false, "position": ["scale": 10, "translation-in-points": [0, 0]]]],
+            "shadow": ["kind": "none", "opacity": 0], "translucency": ["enabled": false],
+        ]]])
+        let bgra = C.render(model: model, images: ["a.svg": image], appearance: nil)
+        let row = 500 * 1024 * 4, red = [271, 272].map { bgra[row + $0 * 4 + 2] }
+        #expect(red == [255, 0])
     }
 
     @Test("Styles, uses and gradients follow CoreSVG", arguments: [
@@ -225,7 +269,10 @@ struct SVGDrawingTests {
     @Test("The size of a document comes from its root", arguments: [
         (#"width="48" height="32" viewBox="0 0 96 64""#, SIMD2(48, 32)),
         (#"viewBox="0 0 24 12" stroke-width="2""#, SIMD2(24, 12)),
-        (#"viewBox="0 0 24 12" width="0.5" height="20""#, SIMD2(24, 12)),
+        (#"viewBox="0 0 24 12" width="0.5" height="20""#, SIMD2(24, 20)),
+        (#"viewBox="0 0 24 12" width="48""#, SIMD2(48, 12)),
+        (#"viewBox="0 0 24 12" width="50%" height="0.5in""#, SIMD2(12, 36)),
+        (#"viewBox="0 0 24 12" style="width:30px;height:auto""#, SIMD2(30, 12)),
         ("", SIMD2(1024, 1024)),
     ] as [(String, SIMD2<Float>)])
     func canvas(_ root: String, size: SIMD2<Float>) {

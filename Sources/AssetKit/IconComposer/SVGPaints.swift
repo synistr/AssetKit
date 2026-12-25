@@ -67,10 +67,10 @@ enum SVGPaints {
             changes = true
         }
         var needsTint = false
-        func prepare(_ node: Node) {
-            let paint = walk.attributes(node)
-            node.overrides = walk.overrides(node, paint: paint, hasCSS: !walk.sheet.isEmpty)
-            if !node.overrides.isEmpty { changes = true }
+        func prepare(_ node: Node, in parent: State) {
+            let paint = walk.attributes(node), own = parent.entering(paint, walk)
+            node.overrides = walk.overrides(node, paint: paint, hasCSS: !walk.sheet.isEmpty) + own.overrides(node, paint)
+            if !node.overrides.isEmpty || node.normalized != node.attributes { changes = true }
             if node.name == "stop", let value = paint["stop-color"], let c = stopColor(value) {
                 node.stop = c
                 if c.x != c.y || c.y != c.z {
@@ -80,16 +80,16 @@ enum SVGPaints {
                     changes = true
                 }
             }
-            node.children.forEach(prepare)
+            node.children.forEach { prepare($0, in: own) }
             if node.name.hasSuffix("Gradient"), walk.premultiply(node) { changes = true }
         }
-        prepare(root)
+        prepare(root, in: State())
         var mask: Data?
         if drawing == nil {
             State.shape(root, walk)
             mask = root.svg(mask: true)
         }
-        return Layer(light: light, raster: changes ? root.svg() : data, size: canvas(root),
+        return Layer(light: light, raster: changes ? root.svg() : data, size: canvas(root, walk),
                      tinted: needsTint ? root.svg(tinted: true) : nil, drawing: drawing,
                      shape: drawing == nil ? nil : shape, mask: mask)
     }
@@ -187,24 +187,32 @@ enum SVGPaints {
         return (text[..<rest.startIndex], rest)
     }
 
-    /// An attribute's number. CoreSVG ignores what follows, units and percent
-    /// signs included: 20em is 20.
+    private static let units = ["in": 72, "cm": 72 / 2.54, "mm": 72 / 25.4]
+
+    /// An attribute's number. CoreSVG knows three units and ignores anything
+    /// else that follows, percent signs included: 20em is 20.
     private static func double(_ text: String?) -> Double? {
-        guard let text = text?.drop(while: { $0 == "," || $0.isWhitespace }), let digits = scan(text)?.digits,
+        guard let text = text?.drop(while: { $0 == "," || $0.isWhitespace }), let (digits, rest) = scan(text),
               let value = Double(digits) else { return nil }
+        let unit = rest.isEmpty ? 1 : units[rest.drop(while: \.isWhitespace).lowercased()] ?? 1
         let limit = Double(Float.greatestFiniteMagnitude)
-        return min(max(value, -limit), limit)
+        return min(max(value * unit, -limit), limit)
     }
 
     private static func number(_ text: String?) -> Float? { double(text).map { Float($0) } }
 
-    /// The size CoreSVG gives a document: the root's own, or else the view box's.
-    private static func canvas(_ root: Node) -> SIMD2<Float> {
-        if let w = number(root.attributes["width"]), let h = number(root.attributes["height"]), w >= 1, h >= 1 {
-            return SIMD2(w, h)
+    /// The size CoreSVG gives a document: the root's own, where a percentage is
+    /// of the view box, or else for each side that of the view box.
+    private static func canvas(_ root: Node, _ walk: Walk) -> SIMD2<Float> {
+        let attributes = walk.attributes(root)
+        let box = attributes["viewBox"]?.split { $0 == "," || $0.isWhitespace }.map { number(String($0)) ?? 0 } ?? []
+        func side(_ key: String, _ whole: Float?) -> Float {
+            let text = attributes[key] ?? "", value = number(text) ?? 0
+            let size = text.contains("%") ? value * (whole ?? 0) / 100 : value
+            return size >= 1 ? size : whole ?? 1024
         }
-        let box = root.attributes["viewBox"]?.split { $0 == "," || $0.isWhitespace }.map { number(String($0)) ?? 0 } ?? []
-        return box.count == 4 && box[2] > 0 && box[3] > 0 ? SIMD2(box[2], box[3]) : SIMD2(1024, 1024)
+        let view = box.count >= 4 && box[2] > 0 && box[3] > 0 ? SIMD2(box[2], box[3]) : nil
+        return SIMD2(side("width", view?.x), side("height", view?.y))
     }
 
     /// The box a closed path draws. CoreGraphics recognizes one by its corners.
@@ -313,6 +321,24 @@ enum SVGPaints {
                 if own.lastStrokeOpacity > 0 { result["stroke-opacity"] = "1" }
             }
             return result
+        }
+
+        /// What librsvg reads in another way. CoreSVG multiplies opacities and
+        /// ignores units.
+        func overrides(_ node: Node, _ attributes: [String: String]) -> String {
+            var style = ""
+            func write(_ key: String, _ value: Float) { style += ";\(key):\(value) !important" }
+            if let text = attributes["opacity"], let value = SVGPaints.number(text), opacity != 1 || text.hasSuffix("%") {
+                write("opacity", value < 1 ? opacity : 1)
+            }
+            guard shapes.contains(node.name) else { return style }
+            func total(_ paint: Paint, _ alpha: Float, _ all: Float) -> Float { if case .server = paint { all } else { alpha } }
+            if fillOpacity != 1 { write("fill-opacity", total(fill, fillAlpha, fillOpacity)) }
+            if strokeOpacity != 1 { write("stroke-opacity", total(stroke, strokeAlpha, strokeOpacity)) }
+            for key in ["stroke-width", "font-size"] {
+                if let text = values[key], let value = SVGPaints.number(text), Float(text) == nil { write(key, value) }
+            }
+            return style
         }
 
         /// The copy as styles. librsvg doesn't multiply the opacities.
@@ -459,7 +485,7 @@ enum SVGPaints {
         var depth = 0, visited = 0, texts = 0
         var isCopy = isShape
         /// The size of a unit in pixels, of which a mask has a bitmap of its own.
-        let size = canvas(root)
+        let size = canvas(root, walk)
         var scale = min(size.x / view.z, size.y / view.w)
         func visit(_ node: Node, parent: State, overrides: [String: String] = [:], into output: inout [Drawing.Element],
                    insideMask: Bool = false) -> Bool {
@@ -743,6 +769,19 @@ enum SVGPaints {
             children.append(child)
         }
 
+        /// The attributes for librsvg, with lengths as CoreSVG reads them. The
+        /// spread method of a gradient has no effect there.
+        var normalized: [String: String] {
+            var result = attributes
+            if name.hasSuffix("Gradient") { result["spreadMethod"] = nil }
+            if shapes.contains(name) || name == "use" || name == "image" {
+                for key in ["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2"] {
+                    if let text = result[key], Float(text) == nil, let value = double(text) { result[key] = "\(value)" }
+                }
+            }
+            return result
+        }
+
         /// Preserve mixed text, namespaces and non-paint styles when passing
         /// an adjusted copy to librsvg. XMLParser has already decoded entities.
         func svg(mask: Bool = false, tinted: Bool = false) -> Data {
@@ -755,7 +794,7 @@ enum SVGPaints {
             }
             func write(_ node: Node) {
                 xml += "<" + node.qualifiedName
-                var attributes = node.attributes
+                var attributes = node.normalized
                 var style = node.overrides
                 if mask {
                     style += node.shape
@@ -990,6 +1029,9 @@ enum SVGPaints {
             return isUse ? out : out.merging(changes) { $1 }
         }
 
+        private static let unread = ["display": "inline", "visibility": "visible", "paint-order": "normal", "mix-blend-mode": "normal",
+                                     "isolation": "auto", "vector-effect": "none", "clip-rule": "nonzero", "mask-type": "luminance"]
+
         /// A sheet cannot override a presentation attribute in Icon Composer.
         /// Pin the resolved paint inline so librsvg cannot reapply its own
         /// selector ordering. Leave geometry, opacity and line styles alone.
@@ -998,9 +1040,12 @@ enum SVGPaints {
             if node.name == "use", target(of: node)?.name ?? "svg" == "svg" { return ";display:none !important" }
             if node.name == "tspan" { return ";fill:inherit !important;stroke:inherit !important" }
             var style = ""
-            for key in ["display", "visibility"] where node.attributes[key] != nil || paint[key] != nil {
-                style += key == "display" ? ";display:inline !important" : ";visibility:visible !important"
+            // CoreSVG doesn't know these.
+            for key in paint.keys.sorted() {
+                if key.hasPrefix("marker") { style += ";marker-start:none !important;marker-mid:none !important;marker-end:none !important" }
+                if let value = Self.unread[key] { style += ";\(key):\(value) !important" }
             }
+            if ["svg", "g", "symbol"].contains(node.name), paint["filter"] != nil { style += ";filter:none !important" }
             for key in ["color", "fill", "stroke", "stop-color"] {
                 let stop = key == "stop-color"
                 if stop && node.name != "stop" { continue }

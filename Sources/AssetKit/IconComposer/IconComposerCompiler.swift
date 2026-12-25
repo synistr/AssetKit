@@ -557,6 +557,8 @@ public enum IconComposerCompiler {
         /// included: with a drawing as vectors, else as pixels.
         var shape: SVGPaints.Drawing?
         var mask: [UInt8]?
+        /// The size of the pixels, if not that of the image.
+        var raster: (Int, Int)?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -576,7 +578,9 @@ public enum IconComposerCompiler {
     }
 
     /// The pixels are only needed where the vectors aren't drawn without librsvg.
-    static func loadSVG(_ data: Data, needsTint: Bool = true, needsPixels: Bool = true) throws -> LoadedImage {
+    /// `scale` is how much larger the layer is on the canvas. RenderBox draws an
+    /// SVG at that size, so librsvg does too instead of enlarging a small image.
+    static func loadSVG(_ data: Data, scale: Double = 1, needsTint: Bool = true, needsPixels: Bool = true) throws -> LoadedImage {
         let svg = SVGPaints.layer(data)
         guard !svg.isTooDeep else { throw IconComposerError.nestedSVG }
         // librsvg reports an error for more than 32767 pixels.
@@ -585,12 +589,17 @@ public enum IconComposerCompiler {
             return LoadedImage(width: Int(size.x), height: Int(size.y), pixels: [], lightShape: svg.light,
                                drawing: svg.drawing, shape: svg.shape)
         }
+        // There is little to gain far beyond the size of the canvas.
+        let limit = Double(max(2048, size.max())), drawn = SIMD2<Double>(size) * (scale > 0 ? min(scale, 0x1p40) : 1)
+        let raster = (drawn * min(1, limit / drawn.max())).rounded(.toNearestOrAwayFromZero).clamped(lowerBound: .one, upperBound: .init(repeating: limit))
         func rasterize(_ source: Data) throws -> LoadedImage {
             let png = try RsvgConvertRasterizer()
-                .rasterize(svgData: source, pixelWidth: UInt32(size.x), pixelHeight: UInt32(size.y))
+                .rasterize(svgData: source, pixelWidth: UInt32(raster.x), pixelHeight: UInt32(raster.y))
             return try decodePNG(png)
         }
         var image = try rasterize(svg.raster)
+        image.raster = (image.width, image.height)
+        (image.width, image.height) = (Int(size.x), Int(size.y))
         image.lightShape = svg.light
         image.drawing = svg.drawing
         image.shape = svg.shape
@@ -636,6 +645,13 @@ public enum IconComposerCompiler {
         let tintSources = Set(model.groups.flatMap(\.layers).compactMap { layer in
             resolveFill(layer.fills, appearance: .tinted) == nil ? layer.imageName(.tinted) : nil
         })
+        /// The largest scale any layer shows an image at.
+        var scales: [String: Double] = [:]
+        for group in model.groups {
+            for layer in group.layers {
+                for name in appearances.map({ layer.imageName($0) }) { scales[name] = max(scales[name] ?? 0, layer.scale * group.scale) }
+            }
+        }
         for group in model.groups {
             for layer in group.layers {
                 for imageName in appearances.map({ layer.imageName($0) }) where images[imageName] == nil {
@@ -643,7 +659,8 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName), needsPixels: false)
+                        images[imageName] = try loadSVG(data, scale: scales[imageName] ?? 1, needsTint: tintSources.contains(imageName),
+                                                        needsPixels: false)
                     } else {
                         images[imageName] = try decodePNG(data)
                     }

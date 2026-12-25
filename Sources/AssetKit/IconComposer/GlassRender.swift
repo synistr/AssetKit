@@ -181,55 +181,42 @@ enum GlassRender {
         })
     }
 
-    /// Source image (straight sRGB 8-bit) -> premultiplied planes resampled to `size`, placed
-    /// on the canvas at `origin`.
-    static func place(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int),
-                      mask: [UInt8]? = nil, tinted: Bool = false) -> Image {
-        let pixels = tinted ? image.tintedPixels ?? image.pixels : image.pixels
-        let sw = image.width, sh = image.height
-        let dw = max(1, size.0), dh = max(1, size.1)
-        var src = [[Float]](repeating: [Float](repeating: 0, count: sw * sh), count: 4)
-        for i in 0..<(sw * sh) {
-            let p = pixels[i]
-            let a = Float(mask?[i] ?? p.a) / 255
-            guard a > 0 else { continue }
-            let c = (Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255)
-            src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
+    /// Resamples a plane of an image to `size` and puts it on the canvas at `origin`.
+    private struct Placement {
+        private let width, height, left, top: Int
+        private let columns, rows: (visible: Range<Int>, taps: [(Int, [Float])])
+        private let isCopy: Bool
+
+        init(_ image: IconComposerCompiler.LoadedImage, size: (Int, Int), origin: (Int, Int)) {
+            (width, height) = image.raster ?? (image.width, image.height)
+            (left, top) = origin
+            columns = taps(input: width, output: size.0, origin: left)
+            rows = taps(input: height, output: size.1, origin: top)
+            isCopy = (width, height) == size
         }
-        let (columns, tx) = taps(input: sw, output: dw, origin: origin.0)
-        let (rows, ty) = taps(input: sh, output: dh, origin: origin.1)
-        var out = Image()
-        var row = [Float](repeating: 0, count: rows.count * sw)
-        for ch in 0..<4 {
-            for oy in 0..<rows.count {
-                let (lo, wt) = ty[oy]
+
+        func callAsFunction(_ plane: [Float]) -> [Float] {
+            var out = [Float](repeating: 0, count: count)
+            for y in rows.visible {
+                let start = (top + y) * n + left
+                if isCopy {
+                    for x in columns.visible { out[start + x] = plane[y * width + x] }
+                    continue
+                }
+                var line = [Float](repeating: 0, count: width)
+                let (first, weights) = rows.taps[y - rows.visible.lowerBound]
                 for k in 0..<4 {
-                    let sy = min(max(lo + k, 0), sh - 1), f = wt[k]
-                    let base = sy * sw
-                    if k == 0 {
-                        for x in 0..<sw { row[oy * sw + x] = src[ch][base + x] * f }
-                    } else {
-                        for x in 0..<sw { row[oy * sw + x] += src[ch][base + x] * f }
-                    }
+                    let base = min(max(first + k, 0), height - 1) * width, weight = weights[k]
+                    for x in 0..<width { line[x] += plane[base + x] * weight }
+                }
+                for (x, (first, weights)) in zip(columns.visible, columns.taps) {
+                    var sum: Float = 0
+                    for k in 0..<4 { sum += line[min(max(first + k, 0), width - 1)] * weights[k] }
+                    out[start + x] = sum
                 }
             }
-            for oy in 0..<rows.count {
-                let cy = origin.1 + rows.lowerBound + oy
-                for ox in 0..<columns.count {
-                    let cx = origin.0 + columns.lowerBound + ox
-                    let (lo, wt) = tx[ox]
-                    var v: Float = 0
-                    for k in 0..<4 { v += row[oy * sw + min(max(lo + k, 0), sw - 1)] * wt[k] }
-                    switch ch {
-                    case 0: out.r[cy * n + cx] = v
-                    case 1: out.g[cy * n + cx] = v
-                    case 2: out.b[cy * n + cx] = v
-                    default: out.a[cy * n + cx] = v
-                    }
-                }
-            }
+            return out
         }
-        return out
     }
 
     static func sat(_ x: Float) -> Float { min(max(x, 0), 1) }
@@ -245,6 +232,7 @@ enum GlassRender {
     private struct Part {
         private typealias C = IconComposerCompiler
         private let image: IconComposerCompiler.LoadedImage
+        private let placement: Placement
         let size, origin: (Int, Int)
         let fill: IconComposerCompiler.Fill?
         let hasGlass, isVector: Bool
@@ -259,7 +247,9 @@ enum GlassRender {
              group: IconComposerCompiler.Group, fill: IconComposerCompiler.Fill?, appearance: Appearance?) {
             let rect = C.placedRect(image: image, layer: layer, group: group)
             let size = (rect.w, rect.h), origin = (rect.ox, rect.oy)
+            let placement = Placement(image, size: size, origin: origin)
             self.image = image
+            self.placement = placement
             self.fill = fill
             self.size = size
             self.origin = origin
@@ -273,18 +263,31 @@ enum GlassRender {
                 area = drawing.extent(size: size, origin: origin)
                 glassArea = fill == nil ? shape.extent(size: size, origin: origin) : area
             } else if isVector {
-                area = bounds(place(image, size: size, origin: origin, mask: fill == nil ? nil : image.mask).a)
-                glassArea = fill != nil || image.mask == nil ? area
-                    : bounds(place(image, size: size, origin: origin, mask: image.mask).a)
+                area = bounds(placement(Self.alpha(image, asShape: fill != nil)))
+                glassArea = fill != nil || image.mask == nil ? area : bounds(placement(Self.alpha(image, asShape: true)))
             } else {
                 area = SIMD4(Float(origin.0), Float(origin.1), Float(origin.0 + size.0), Float(origin.1 + size.1))
                 glassArea = area
             }
         }
 
-        /// A bitmap, or what librsvg has made of an SVG or of the shape of its glass.
-        func raster(asShape: Bool = false, tinted: Bool = false) -> Image {
-            place(image, size: size, origin: origin, mask: fill != nil || asShape ? image.mask : nil, tinted: tinted)
+        /// What the layer covers, or what its glass does.
+        func coverage(asShape: Bool) -> [Float] { placement(Self.alpha(image, asShape: asShape)) }
+
+        private static func alpha(_ image: IconComposerCompiler.LoadedImage, asShape: Bool) -> [Float] {
+            asShape ? image.mask?.map { Float($0) / 255 } ?? alpha(image, asShape: false) : image.pixels.map { Float($0.a) / 255 }
+        }
+
+        /// A bitmap, or what librsvg has made of an SVG, premultiplied.
+        func raster(tinted: Bool) -> Image {
+            let pixels = tinted ? image.tintedPixels ?? image.pixels : image.pixels
+            let alpha = fill == nil ? pixels.map { Float($0.a) / 255 } : Self.alpha(image, asShape: true)
+            var out = Image(count: 0)
+            out.r = placement(zip(pixels, alpha).map { Float($0.r) / 255 * $1 })
+            out.g = placement(zip(pixels, alpha).map { Float($0.g) / 255 * $1 })
+            out.b = placement(zip(pixels, alpha).map { Float($0.b) / 255 * $1 })
+            out.a = placement(alpha)
+            return out
         }
     }
 
@@ -391,7 +394,7 @@ enum GlassRender {
                 } else {
                     placed = part.raster(tinted: tinted)
                     if part.hasGlass, part.isVector {
-                        let covered = fill == nil ? part.raster(asShape: true).a : placed.a
+                        let covered = fill == nil ? part.coverage(asShape: true) : placed.a
                         for i in 0..<count where covered[i] > 0 {
                             let a = min(covered[i], 1), below = silhouette?[i] ?? 0
                             silhouette?[i] = IconColorPipeline.halfFMA(below, 1 - a, a)
