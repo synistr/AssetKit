@@ -69,7 +69,7 @@ struct IconBackdrop {
             let values = IconProjection.axis(first, last, length: bounds[i], breadth: bounds[1 - i],
                                              origin: left[i], count: skip + count)
             return values.dropFirst(skip).map {
-                IconFilter.Axis($0 * source, limit: up ? size[i] : n, origin: up ? -origin[i] : -1)
+                IconFilter.Axis($0 * source, limit: up ? size[i] : n + 2, origin: up ? -origin[i] : 0)
             }
         }
         downX = axis(0, up: false)
@@ -78,14 +78,14 @@ struct IconBackdrop {
         upY = axis(1, up: true)
     }
 
-    private func apply(_ plane: inout [Float], mask: [Float]) {
+    private func apply(_ plane: inout [Float], target: [Float], mask: [Float]) {
         let n = Self.n, side = max(downX.count, downY.count)
         var snapshot = [Float](repeating: 0, count: side * side)
         for y in 0..<side {
             let v = downY[min(y, downY.count - 1)]
             for x in 0..<side {
                 let u = downX[min(x, downX.count - 1)]
-                snapshot[y * side + x] = IconFilter.sample(plane, side: n, u, v, bytes: false)
+                snapshot[y * side + x] = IconFilter.sample(target, side: n + 2, u, v, bytes: false)
             }
         }
         if shrink { snapshot = IconFilter.reduce(snapshot, side: side, bytes: false) }
@@ -103,19 +103,27 @@ struct IconBackdrop {
         }
     }
 
-    func apply(to image: inout GlassRender.Image, field: IconGlass) {
-        let red = field.red
+    /// `background` paints the border of the working target, which no layer reaches.
+    func apply(to image: inout GlassRender.Image, field: IconGlass, background: (Int) -> (Int) -> SIMD3<Float>) {
+        let red = field.red, n = Self.n
         var mask = [Float](repeating: 0, count: red.count)
         for i in red.indices {
             let r = red[i]
             let dx = abs(r - red[i ^ 1])
-            let dy = abs(r - red[i ^ Self.n])
+            let dy = abs(r - red[i ^ n])
             let width = Color.half(dx + dy)
             mask[i] = width == 0 ? (r >= 0.5 ? 1 : 0)
                 : GlassRender.sat(Color.half(0.5 + Color.half((r - 0.5) / width)))
         }
-        apply(&image.r, mask: mask)
-        apply(&image.g, mask: mask)
-        apply(&image.b, mask: mask)
+        let side = n + 2
+        for (channel, plane) in [\GlassRender.Image.r, \.g, \.b].enumerated() {
+            var target = [Float](repeating: 0, count: side * side)
+            for y in 0..<side {
+                let inside = 1...n ~= y, color = background(y - 1)
+                if inside { target.replaceSubrange((y * side + 1)..<(y * side + 1 + n), with: image[keyPath: plane][((y - 1) * n)..<(y * n)]) }
+                for x in inside ? [0, side - 1] : Array(0..<side) { target[y * side + x] = color(x - 1)[channel] }
+            }
+            apply(&image[keyPath: plane], target: target, mask: mask)
+        }
     }
 }

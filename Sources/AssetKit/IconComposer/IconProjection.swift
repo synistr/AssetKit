@@ -67,6 +67,7 @@ struct IconProjection {
     // the low bits of the triangle's interpolation coefficients.
     private static func multiply(_ a: Double, _ b: Double, attribute: Bool) -> Double {
         if a == 0 || b == 0 { return 0 }
+        guard a.isFinite, b.isFinite else { return a * b }
         let x = (1 << 27) | Int64(a.significandBitPattern >> 25)
         let y = (1 << 27) | Int64(b.significandBitPattern >> 25)
         // Attribute differences start with Float precision. Subsequent
@@ -155,7 +156,8 @@ struct IconProjection {
             }
         }
 
-        init?(_ vertices: [Vertex], width: Int, height: Int) {
+        /// For the pixels from `low` up to `high`.
+        init?(_ vertices: [Vertex], from low: SIMD2<Int> = .zero, to high: SIMD2<Int>) {
             let base = vertices.indices.min { i, j in
                 let a = vertices[i].position, b = vertices[j].position
                 return a.y == b.y ? a.x < b.x : a.y < b.y
@@ -163,7 +165,7 @@ struct IconProjection {
             let a = vertices[base], b = vertices[(base + 1) % 3], c = vertices[(base + 2) % 3]
             let m = b.position - a.position, n = c.position - a.position
             let det = m.x * n.y - m.y * n.x
-            guard det != 0 else { return nil }
+            guard det != 0, det.isFinite else { return nil }
             if det > 0 {
                 ab = Edge(a.position, b.position)
                 bc = Edge(b.position, c.position)
@@ -179,11 +181,15 @@ struct IconProjection {
             let inverse = inverseArea(det)
             let dx = Value(Varying(weighted(gx, inverse)))
             let dy = Value(Varying(weighted(gy, inverse)))
-            tileX = max(0, Int(min(a.position.x, b.position.x, c.position.x)) >> 5)
-            tileY = max(0, Int(min(a.position.y, b.position.y, c.position.y)) >> 5)
-            let right = min(width - 1, Int(max(a.position.x, b.position.x, c.position.x))) >> 5
-            let bottom = min(height - 1, Int(max(a.position.y, b.position.y, c.position.y))) >> 5
-            guard tileX <= right && tileY <= bottom else { return nil }
+            // Vertices can lie far outside the target, beyond the range of Int.
+            let first = Position(low), last = Position(high) - 1
+            let least = pointwiseMin(a.position, pointwiseMin(b.position, c.position))
+            let most = pointwiseMax(a.position, pointwiseMax(b.position, c.position))
+            guard most.x >= first.x, most.y >= first.y, least.x <= last.x + 1, least.y <= last.y + 1 else { return nil }
+            func tile(_ p: Position) -> SIMD2<Int> { SIMD2<Int>(p.clamped(lowerBound: first, upperBound: last)) &>> 5 }
+            tileX = tile(least).x
+            tileY = tile(least).y
+            let right = tile(most).x, bottom = tile(most).y
             columns = right - tileX + 1
             var data = [Tile]()
             data.reserveCapacity(columns * (bottom - tileY + 1))
@@ -202,8 +208,9 @@ struct IconProjection {
         func sample(_ x: Int, _ y: Int) -> Quad? {
             let p = Position(Double(x) + 0.5, Double(y) + 0.5)
             guard ab.contains(p), bc.contains(p), ca.contains(p) else { return nil }
-            let index = ((y >> 5) - tileY) * columns + (x >> 5) - tileX
-            let tile = tiles[index]
+            let column = (x >> 5) - tileX, row = (y >> 5) - tileY
+            guard column >= 0, column < columns, row >= 0, row * columns < tiles.count else { return nil }
+            let tile = tiles[row * columns + column]
             // Signed alignment shifts truncate the two products at the
             // even lane separately from the one-pixel steps.
             let u = (tile.dx * (Double(x & 30) + 0.5)).rounded(.down)
@@ -234,6 +241,7 @@ struct IconProjection {
     }
 
     private static func clipInverse(_ value: Float) -> Float {
+        guard value.isNormal else { return 1 / value }
         let i = Int(value.significandBitPattern >> 16)
         let t = Int64(value.significandBitPattern & 65535)
         let l = clipControls[i], m = clipControls[i + 1], r = clipControls[i + 2]
@@ -246,6 +254,7 @@ struct IconProjection {
 
     private static func clipProduct(_ a: Float, _ b: Float) -> Float {
         if a == 0 || b == 0 { return 0 }
+        guard a.isFinite, b.isFinite else { return a * b }
         let x = Int64(0x800000 | a.significandBitPattern)
         let y = Int64(0x800000 | b.significandBitPattern)
         let v = product(x, y, dropping: 18) + (17 << 18)
@@ -356,7 +365,7 @@ struct IconProjection {
             for j in 1..<(polygon.count - 1) {
                 let vertices = [polygon[pivot], polygon[(pivot + j) % polygon.count],
                                 polygon[(pivot + j + 1) % polygon.count]]
-                if let t = Triangle(vertices, width: Int(viewport.x), height: Int(viewport.y)) { result.append(t) }
+                if let t = Triangle(vertices, to: SIMD2<Int>(viewport)) { result.append(t) }
             }
         }
         return result
@@ -369,7 +378,7 @@ struct IconProjection {
             return Vertex(position: p, attribute: Varying(values[i].x, values[i].y, 0, 0))
         }
         triangles = (0...1).compactMap { i in
-            Triangle(Array(strip[i...i + 2]), width: width - origin.x, height: height - origin.y)
+            Triangle(Array(strip[i...i + 2]), from: Self.visible(from: origin), to: SIMD2(width, height) &- origin)
         }
     }
 
@@ -402,13 +411,16 @@ struct IconProjection {
         }
         let indices = Array(0..<(order.count - 2)) + (interior.isEmpty ? [] : [order.count, order.count + 1])
         triangles = indices.compactMap { i in
-            Triangle(Array(strip[i...i + 2]), width: limit - origin.x, height: limit - origin.y)
+            Triangle(Array(strip[i...i + 2]), from: Self.visible(from: origin), to: SIMD2(limit, limit) &- origin)
         }
     }
 
+    /// The first pixel of the canvas on a surface that can start far outside of it.
+    private static func visible(from origin: SIMD2<Int>) -> SIMD2<Int> { pointwiseMax(.zero, .zero &- origin) }
+
     func sample(_ x: Int, _ y: Int) -> Quad? {
         let px = x - origin.x, py = y - origin.y
-        guard px >= 0, py >= 0 else { return nil }
+        guard min(x, y, px, py) >= 0 else { return nil }
         for triangle in triangles {
             if let value = triangle.sample(px, py) { return value }
         }

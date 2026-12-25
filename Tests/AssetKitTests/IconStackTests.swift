@@ -10,12 +10,13 @@ import Testing
 struct IconStackTests {
     /// The stack of a probe: the background gradient and its groups, by
     /// Apple's identifiers.
-    private func stack(background: UInt16, groups: [UInt16]) -> Data {
+    private func stack(background: UInt16, groups: [UInt16], lightsLayers: Bool = true) -> Data {
         let children = [IconStackChild(
             part: 247, identifier: background, blurStrength: 0, translucency: 0, shadowStyle: 0, shadowOpacity: 0)]
             + groups.map {
                 IconStackChild(
-                    part: 246, identifier: $0, blurStrength: 0, translucency: 0.5, shadowStyle: 3, shadowOpacity: 0.5)
+                    part: 246, identifier: $0, blurStrength: 0, translucency: 0.5, shadowStyle: 3, shadowOpacity: 0.5,
+                    lightsLayers: lightsLayers)
             }
         return CSIWriter.iconImageStack(
             name: "Probe", body: IconImageStackBody(canvasSide: 1024, children: children, csiName: "Probe.iconstack"))
@@ -48,6 +49,17 @@ struct IconStackTests {
         #expect(tvl(0x3ec, in: csi) == hex("000000000000803f"))
         #expect(tvl(0x3ed, in: csi) == hex("1400000000000000") + Array("public.layeredimage".utf8) + [0])
         #expect(tvl(0x3ee, in: csi) == [1, 0, 0, 0])
+    }
+
+    /// A flag of the group in the stack, from the "lighting" in icon.json.
+    @Test("Layers with a common outline have no lighting of their own")
+    func combinedLighting() throws {
+        let model = try IconComposerCompiler.parseModel(["groups": ["combined", "individual", nil].map { lighting in
+            ["layers": [["image-name": "a.svg"]]].merging(lighting.map { ["lighting": $0] } ?? [:]) { $1 }
+        } as [[String: Any]]])
+        #expect(model.groups.map { $0.lightsLayers(nil) } == [false, true, true])
+        #expect(tvl(0x3fc, in: stack(background: 11440, groups: [50458], lightsLayers: false))
+            == hex("02000000000000000000000000000000010000000000000000000000000100000000"))
     }
 
     @Test("Three-group stack CSI matches Apple's bytes")

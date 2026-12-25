@@ -1,8 +1,50 @@
 import Foundation
 
-/// A shadow is a second draw of the group's layers. RenderBox applies the
-/// displacement before rasterization and filters the smaller 8-bit surface.
+/// A shadow is a second draw of the group's layers. RenderBox blurs every layer
+/// on its own and only then composites them in an 8-bit texture, which it draws
+/// below the group.
 struct IconShadow {
+    typealias Image = GlassRender.Image
+    private typealias Color = IconColorPipeline
+    private let colored: Bool
+    private let opacity: Float
+    private var texture = Image()
+
+    init?(colored: Bool, opacity: Float) {
+        guard opacity > 0 else { return nil }
+        self.colored = colored
+        self.opacity = Color.half(opacity * (colored ? 0.5 : 0.1))
+    }
+
+    mutating func add(_ drawing: SVGPaints.Drawing?, placed: Image, size: (Int, Int), origin: (Int, Int),
+                      extent: SIMD4<Float>, fill: [GlassRender.Stop]?, mode: UInt32, opacity: Float) {
+        let layer = Layer(drawing, placed: placed, size: size, origin: origin, extent: extent, fill: fill)
+        let blurred = layer.blurred(colored: colored)
+        // The layer's opacity is applied after filtering, when the shadow is scaled up.
+        IconBlend.draw(blurred, on: &texture, mode: mode, surface: .shadow, opacity: opacity)
+    }
+
+    func draw(on canvas: inout Image) {
+        for i in texture.a.indices {
+            let a = texture.a[i]
+            guard a > 0 else { continue }
+            let delta = Color.half(1 - Color.halfFMA(a, opacity, 1))
+            canvas.r[i] = Color.half(canvas.r[i] + delta)
+            canvas.g[i] = Color.half(canvas.g[i] + delta)
+            canvas.b[i] = Color.half(canvas.b[i] + delta)
+            if colored {
+                let s = Color.loadDisplayP3(Color.RGB(texture.r[i], texture.g[i], texture.b[i]) / a)
+                let weight = Color.half(a * opacity)
+                canvas.r[i] = Color.halfFMA(s.x, weight, canvas.r[i])
+                canvas.g[i] = Color.halfFMA(s.y, weight, canvas.g[i])
+                canvas.b[i] = Color.halfFMA(s.z, weight, canvas.b[i])
+            }
+        }
+    }
+}
+
+/// RenderBox displaces a layer before rasterization and filters the smaller 8-bit surface.
+private struct Layer {
     typealias Image = GlassRender.Image
     private typealias Color = IconColorPipeline
     private static let kernel = IconFilter.blurKernel(sigma: 5.25, reduced: false)
@@ -11,68 +53,44 @@ struct IconShadow {
     private let side: Int
     private let offset: Float
     private let extraPass: Bool
-    private let colored: Bool
-    private let opacity: Float
-    private let layerOpacity: Float
-    private var content: Image
-    private var bounds = SIMD4<Float>(.infinity, .infinity, -.infinity, -.infinity)
+    private let bounds: SIMD4<Float>
+    private var content = Image(count: 0)
 
-    init?(colored: Bool, opacity: Float, extraPass: Bool, layerOpacity: Float) {
-        guard opacity > 0 else { return nil }
+    init(_ drawing: SVGPaints.Drawing?, placed: Image, size: (Int, Int), origin: (Int, Int),
+         extent: SIMD4<Float>, fill: [GlassRender.Stop]?) {
         // An intermediate mask is drawn at twice the resolution of the
         // Gaussian filter. Reserve the same support in canvas coordinates.
+        extraPass = drawing?.needsOffscreenPaint == true
         let factor = extraPass ? 2 : 1
-        self.extraPass = extraPass
-        self.scale = Float(15 * factor) / 64
-        self.side = 274 * factor
-        self.offset = Float(17 * factor) + 16 * scale
-        self.content = Image(count: side * side)
-        self.colored = colored
-        self.layerOpacity = Color.half(layerOpacity)
-        self.opacity = Color.half(opacity * (colored ? 0.5 : 0.1))
-    }
-
-    mutating func add(_ drawing: SVGPaints.Drawing?, placed: Image, size: (Int, Int), origin: (Int, Int),
-                      extent: SIMD4<Float>?, rows: (top: Int, height: Int), fill: [GlassRender.Stop]?, inherited: Bool,
-                      mode: UInt32, opacity: Float) {
+        scale = Float(15 * factor) / 64
+        side = 274 * factor
+        offset = Float(17 * factor) + 16 * scale
         // Direct draws include the sampling margin of each primitive.
         // A fill through a separate mask uses the unexpanded mask bounds.
         let direct = fill == nil ? drawing?.extent(size: size, origin: origin, pixel: 1 / scale) : nil
-        let frame = direct ?? extent ?? SIMD4(Float(origin.0), Float(origin.1),
-                                               Float(origin.0 + size.0), Float(origin.1 + size.1))
-        bounds.x = min(bounds.x, frame.x)
-        bounds.y = min(bounds.y, frame.y)
-        bounds.z = max(bounds.z, frame.z)
-        bounds.w = max(bounds.w, frame.w)
-        var image: Image
-        if let drawing {
-            var unused: [Float]?
-            image = drawing.draw(size: size, origin: origin, replacingFill: inherited, tinted: false,
-                                 silhouette: &unused, side: side, zoom: scale,
-                                 offset: SIMD2(repeating: offset), clipFill: fill != nil,
-                                 shadowOrigin: cropOrigin)
-            if let fill {
-                let peak = inherited ? image.a.max() ?? 0 : 1
-                let k: Float = peak > 0.05 ? 1 / peak : 1
-                for y in 0..<side {
-                    let t = ((Float(y) + 0.5 - offset) / scale - Float(rows.top)) / Float(rows.height)
-                    let c = GlassRender.sample(fill, at: t, smooth: true)
-                    for x in 0..<side {
-                        let i = y * side + x
-                        let a = min(1, image.a[i] * k) * c.3
-                        image.a[i] = a
-                        image.r[i] = c.0 * a
-                        image.g[i] = c.1 * a
-                        image.b[i] = c.2 * a
-                    }
-                }
-            }
-        } else {
-            image = reduce(placed)
+        bounds = direct ?? extent
+        guard let drawing else {
+            content = reduce(placed)
+            return
         }
-        // An isolated layer's opacity is applied after filtering, when
-        // the shadow is scaled up and written to its final texture.
-        IconBlend.draw(image, on: &content, mode: mode, surface: .color, opacity: layerOpacity == 1 ? opacity : 1)
+        var unused: [Float]?
+        content = drawing.draw(size: size, origin: origin, tinted: false,
+                               silhouette: &unused, side: side, zoom: scale,
+                               offset: SIMD2(repeating: offset), clipFill: fill != nil,
+                               shadowOrigin: cropOrigin)
+        guard let fill else { return }
+        for y in 0..<side {
+            let t = ((Float(y) + 0.5 - offset) / scale - extent.y) / (extent.w - extent.y)
+            let c = GlassRender.sample(fill, at: t, smooth: true)
+            for x in 0..<side {
+                let i = y * side + x
+                let a = content.a[i] * c.3
+                content.a[i] = a
+                content.r[i] = c.0 * a
+                content.g[i] = c.1 * a
+                content.b[i] = c.2 * a
+            }
+        }
     }
 
     private func reduce(_ source: Image) -> Image {
@@ -142,12 +160,7 @@ struct IconShadow {
         return IconFilter.blur(plane, side: side, taps: Self.kernel, bytes: true)
     }
 
-    private func sample(_ plane: [Float], _ x: IconFilter.Axis, _ y: IconFilter.Axis) -> Float {
-        let value = IconFilter.sample(plane, side: side, x, y, bytes: true)
-        return IconBlend.unorm8(Color.half(value * layerOpacity))
-    }
-
-    // The blurred texture is a crop of the displaced group. Its quad
+    // The blurred texture is a crop of the displaced layer. Its quad
     // snaps to the subpixel grid before interpolation. Even a small shift
     // changes which way a half-precision filter weight rounds.
     private var cropLow: SIMD2<Float> {
@@ -164,8 +177,10 @@ struct IconShadow {
         return (17 * factor - 1) &+ SIMD2<Int>((cropLow - 1.5).rounded(.down))
     }
 
-    private func shadowAxes() -> ([IconFilter.Axis], [IconFilter.Axis]) {
+    /// The blurred layer in canvas coordinates, premultiplied (Display P3); a neutral shadow needs just its alpha.
+    func blurred(colored: Bool) -> Image {
         let n = GlassRender.n
+        var image = Image()
         let factor = extraPass ? 2 : 1
         let start = cropLow.rounded(.down)
         let high = SIMD2(bounds.z, bounds.w) + 16
@@ -196,47 +211,30 @@ struct IconShadow {
                                                 origin: left[i], count: n)
             return positions.map { IconFilter.Axis($0 * texture, limit: side, origin: origin) }
         }
-        return (axis(0), axis(1))
-    }
-
-    mutating func draw(on canvas: inout Image) {
-        let n = GlassRender.n
-        let (horizontal, vertical) = shadowAxes()
-        if colored {
-            for i in content.a.indices where content.a[i] > 0 {
-                let a = content.a[i]
-                let s = Color.RGB(content.r[i], content.g[i], content.b[i]) / a
-                let c = Color.displayP3(s) * a
-                content.r[i] = Color.half(c.x)
-                content.g[i] = Color.half(c.y)
-                content.b[i] = Color.half(c.z)
-            }
-            content.r = blur(content.r)
-            content.g = blur(content.g)
-            content.b = blur(content.b)
-        }
-        let mask = blur(content.a)
-        for y in 0..<n {
-            let v = vertical[y]
-            for x in 0..<n {
-                let u = horizontal[x]
-                let a = sample(mask, u, v)
-                guard a > 0 else { continue }
-                let i = y * n + x
-                let delta = Color.half(1 - Color.halfFMA(a, opacity, 1))
-                canvas.r[i] = Color.half(canvas.r[i] + delta)
-                canvas.g[i] = Color.half(canvas.g[i] + delta)
-                canvas.b[i] = Color.half(canvas.b[i] + delta)
-                if colored {
-                    let c = Color.RGB(sample(content.r, u, v), sample(content.g, u, v),
-                                      sample(content.b, u, v))
-                    let s = Color.loadDisplayP3(c / a)
-                    let weight = Color.half(a * opacity)
-                    canvas.r[i] = Color.halfFMA(s.x, weight, canvas.r[i])
-                    canvas.g[i] = Color.halfFMA(s.y, weight, canvas.g[i])
-                    canvas.b[i] = Color.halfFMA(s.z, weight, canvas.b[i])
+        let horizontal = axis(0), vertical = axis(1)
+        let low = SIMD2<Int>(left.rounded(.down).clamped(lowerBound: .zero, upperBound: .init(repeating: Float(n))))
+        let top = SIMD2<Int>(right.rounded(.up).clamped(lowerBound: .zero, upperBound: .init(repeating: Float(n))))
+        func scaled(_ plane: [Float], to path: WritableKeyPath<Image, [Float]>) {
+            let small = blur(plane)
+            for y in low.y..<top.y {
+                for x in low.x..<top.x {
+                    image[keyPath: path][y * n + x] = IconFilter.sample(small, side: side, horizontal[x], vertical[y], bytes: true)
                 }
             }
         }
+        scaled(content.a, to: \.a)
+        guard colored else { return image }
+        var color = content
+        for i in color.a.indices where color.a[i] > 0 {
+            let a = color.a[i]
+            let c = Color.displayP3(Color.RGB(color.r[i], color.g[i], color.b[i]) / a) * a
+            color.r[i] = Color.half(c.x)
+            color.g[i] = Color.half(c.y)
+            color.b[i] = Color.half(c.z)
+        }
+        scaled(color.r, to: \.r)
+        scaled(color.g, to: \.g)
+        scaled(color.b, to: \.b)
+        return image
     }
 }

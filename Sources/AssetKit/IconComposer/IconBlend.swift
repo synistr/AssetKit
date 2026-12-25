@@ -7,7 +7,8 @@ enum IconBlend {
     typealias Pixel = SIMD4<Float>
 
     enum Surface {
-        case canvas, color, tinted
+        case canvas, color, tinted, shadow
+        var isUnorm: Bool { self == .tinted || self == .shadow }
     }
 
     private static func byte(_ value: Float) -> Int {
@@ -92,7 +93,7 @@ enum IconBlend {
         let r = channel(source.x, backdrop.x)
         let g = channel(source.y, backdrop.y)
         let bColor = channel(source.z, backdrop.z)
-        if surface == .tinted {
+        if surface.isUnorm {
             return Pixel(unorm8(r), unorm8(g), unorm8(bColor), unorm8(alpha))
         }
         return Pixel(r, g, bColor, alpha)
@@ -118,7 +119,7 @@ enum IconBlend {
             let g = component(source.g[i])
             let b = component(source.b[i])
             if destination.a[i] == 0 || (a == 1 && mode == 0) {
-                if surface == .tinted {
+                if surface.isUnorm {
                     destination.r[i] = unorm8(r)
                     destination.g[i] = unorm8(g)
                     destination.b[i] = unorm8(b)

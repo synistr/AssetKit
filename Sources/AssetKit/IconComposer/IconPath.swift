@@ -18,10 +18,16 @@ struct IconPath {
     var scale = Point.one
     var translation = Point.zero
     var fontSize: Float?
+    /// Drawn by CoreGraphics instead of RenderBox.
+    var isBitmap = false
 
     // Fill uses the nonzero winding of all subpaths. Keep a point list
     // only when the stroke can use the existing straight-line tessellator.
-    static func parse(_ text: String, commands: Bool) -> (fill: IconPath, points: [Point]?, closed: Bool)? {
+    // The box holds every point, as CGPathGetBoundingBox counts them: control
+    // points, too, and a move that nothing follows.
+    static func parse(_ text: String, commands: Bool)
+        -> (fill: IconPath, points: [Point]?, closed: Bool, box: SIMD4<Double>)? {
+        typealias Position = SIMD2<Double>
         let scan = Scanner(string: text)
         scan.locale = Locale(identifier: "en_US_POSIX")
         scan.charactersToBeSkipped = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ","))
@@ -29,85 +35,108 @@ struct IconPath {
         var points: [Point]? = []
         var command: Character = commands ? " " : "L"
         var started = false, closed = false
-        var cubicControl: Point?, quadraticControl: Point?
-        func point(relativeTo origin: Point) -> Point? {
-            guard let x = scan.scanFloat(), let y = scan.scanFloat() else { return nil }
-            let p = origin + Point(x, y)
-            return p.x.isFinite && p.y.isFinite ? p : nil
+        var previous = Position.zero, initial = Position.zero, moved: Position?
+        var cubicControl: Position?, quadraticControl: Position?
+        var low = Position(repeating: .infinity), high = -low
+        func include(_ p: Position) {
+            low = pointwiseMin(low, p)
+            high = pointwiseMax(high, p)
         }
-        while !scan.isAtEnd {
+        /// Coordinates are added up in Double. RenderBox takes the result as Float.
+        func isValid(_ p: Position) -> Bool { Float(p.x).isFinite && Float(p.y).isFinite }
+        func point(relativeTo origin: Position) -> Position? {
+            guard let x = scan.scanDouble(), let y = scan.scanDouble() else { return nil }
+            let p = origin + Position(x, y)
+            return isValid(p) ? p : nil
+        }
+        scanning: while !scan.isAtEnd {
             if commands {
                 let index = scan.currentIndex
                 if let op = scan.scanCharacter(), op.isLetter { command = op }
                 else { scan.currentIndex = index }
             }
-            let previous = path.position
             let origin = command.isLowercase ? previous : .zero
             let move = command == "M" || command == "m"
             guard started || move || !commands else { return nil }
-            var nextCubic: Point?, nextQuadratic: Point?
+            var nextCubic: Position?, nextQuadratic: Position?
             if closed && !move {
                 // A command following Z starts at the last contour's origin.
                 guard command != " " else { return nil }
-                path.move(previous)
+                path.move(Point(previous))
                 points = nil
                 closed = false
             }
+            if !move, let start = moved {
+                include(start)
+                moved = nil
+            }
             switch command {
             case "M", "m", "L", "l", "H", "h", "V", "v":
-                let end: Point
+                let end: Position
                 switch command {
                 case "H", "h":
-                    guard let x = scan.scanFloat() else { return nil }
-                    end = Point(origin.x + x, previous.y)
+                    guard let x = scan.scanDouble() else { return nil }
+                    end = Position(origin.x + x, previous.y)
                 case "V", "v":
-                    guard let y = scan.scanFloat() else { return nil }
-                    end = Point(previous.x, origin.y + y)
+                    guard let y = scan.scanDouble() else { return nil }
+                    end = Position(previous.x, origin.y + y)
                 default:
-                    guard let p = point(relativeTo: origin) else { return nil }
+                    guard let p = point(relativeTo: origin) else {
+                        // The last of an odd number of coordinates is ignored.
+                        guard !commands, started, scan.isAtEnd else { return nil }
+                        break scanning
+                    }
                     end = p
                 }
-                guard end.x.isFinite, end.y.isFinite else { return nil }
+                guard isValid(end) else { return nil }
                 if move || !started {
                     if started {
                         path.close()
                         points = nil
                     }
-                    path.move(end)
+                    path.move(Point(end))
+                    initial = end
+                    moved = end
                     started = true
                     closed = false
                     command = command == "m" ? "l" : "L"
                 } else {
-                    path.line(end)
+                    path.line(Point(end))
+                    include(end)
                 }
-                if points?.last != end { points?.append(end) }
+                points?.append(Point(end))
+                previous = end
             case "C", "c", "S", "s":
-                let a: Point
+                let a: Position
                 if command == "C" || command == "c" {
                     guard let first = point(relativeTo: origin) else { return nil }
                     a = first
                 } else {
                     a = cubicControl.map { previous + (previous - $0) } ?? previous
                 }
-                guard a.x.isFinite, a.y.isFinite, let b = point(relativeTo: origin),
-                      let end = point(relativeTo: origin) else { return nil }
-                path.cubic(a, b, end)
+                guard isValid(a), let b = point(relativeTo: origin), let end = point(relativeTo: origin) else { return nil }
+                path.cubic(Point(a), Point(b), Point(end))
+                [a, b, end].forEach(include)
+                previous = end
                 nextCubic = b
                 points = nil
             case "Q", "q", "T", "t":
-                let control: Point
+                let control: Position
                 if command == "Q" || command == "q" {
                     guard let c = point(relativeTo: origin) else { return nil }
                     control = c
                 } else {
                     control = quadraticControl.map { previous + (previous - $0) } ?? previous
                 }
-                guard control.x.isFinite, control.y.isFinite, let end = point(relativeTo: origin) else { return nil }
-                path.quadratic(control, end)
+                guard isValid(control), let end = point(relativeTo: origin) else { return nil }
+                path.quadratic(Point(control), Point(end))
+                [control, end].forEach(include)
+                previous = end
                 nextQuadratic = control
                 points = nil
             case "Z", "z":
                 path.close()
+                previous = initial
                 closed = true
                 command = " "
             default: return nil
@@ -116,7 +145,8 @@ struct IconPath {
             quadraticControl = nextQuadratic
         }
         if started && !closed { path.close() }
-        return (path, points, closed)
+        if let moved { include(moved) }
+        return (path, points, closed, started ? SIMD4(lowHalf: low, highHalf: high - low) : .zero)
     }
 
     mutating func move(_ point: Point) {
@@ -146,6 +176,20 @@ struct IconPath {
 
     mutating func close() { line(initial) }
 
+    /// Glyphs as an ordinary path, in the units of the drawing.
+    var unscaled: IconPath {
+        func map(_ p: Point) -> Point { translation.addingProduct(p, scale) }
+        var result = self
+        result.curves = curves.map { c in
+            Curve(start: map(c.start), first: map(c.first), second: map(c.second), end: map(c.end),
+                  isLine: c.isLine, quadraticControl: c.quadraticControl.map(map))
+        }
+        result.scale = .one
+        result.translation = .zero
+        result.fontSize = nil
+        return result
+    }
+
     // The mask uses reversed contours. Keep the closing line last, and
     // reverse before subdivision so the same points are used for rounding.
     func reversedGlyph() -> IconPath {
@@ -163,6 +207,19 @@ struct IconPath {
             if close { append(last) }
         }
         return result
+    }
+
+    /// The box of all points, without a move that nothing follows.
+    var box: SIMD4<Float>? {
+        guard let first = curves.first else { return nil }
+        var lo = first.start, hi = first.start
+        for c in curves {
+            for p in [c.start, c.end] + (c.isLine ? [] : c.quadraticControl.map { [$0] } ?? [c.first, c.second]) {
+                lo = pointwiseMin(lo, p)
+                hi = pointwiseMax(hi, p)
+            }
+        }
+        return SIMD4(lowHalf: lo, highHalf: hi - lo)
     }
 
     // RenderBox asks for the bounds of the filled path. A Bézier control
@@ -223,7 +280,7 @@ struct IconPath {
         let flatness: Float
         if let size = fontSize {
             // The glyph cache groups sizes by the exponent from frexp.
-            let bucket = Float(sign: .plus, exponent: (size * s).exponent + 1, significand: 1)
+            let bucket = Float(sign: .plus, exponent: min(size * s, .greatestFiniteMagnitude).exponent + 1, significand: 1)
             flatness = 0.25 * (size / abs(scale.x)) / bucket
         } else {
             flatness = 0.25
@@ -306,6 +363,7 @@ struct IconPath {
     /// the layer. Rounding each contribution loses area at contour crossings.
     func raster(scale: Float, offset: Point, width: Int, height: Int, origin: Point = .zero,
                 viewport: SIMD2<Int>? = nil) -> [Float] {
+        if isBitmap { return bitmapCoverage(scale: scale, offset: offset, width: width, height: height) }
         if let size = fontSize, (size * scale) * (size * scale) <= 20_000 {
             return IconGlyph.raster(self, scale: scale, offset: offset, width: width, height: height)
         }
@@ -326,6 +384,7 @@ struct IconPath {
         func first(_ x: Float, limit: Int) -> Int { Int(max(0, min(Float(limit), ceilf(x - 0.5)))) }
         let surface = viewport ?? SIMD2<Int>(origin) &+ SIMD2(width, height)
         let right = rightEdge(scale: scale, offset: offset + origin, viewport: surface)
+        let last = Int(max(0, min(Float(width), ceilf(right - origin.x))))
         // The area right of an edge, within one pixel in surface coordinates.
         func area(_ x: Float, from a: Float, to b: Float, slope: Float, intercept: Float) -> Float {
             let span = b - a
@@ -365,7 +424,7 @@ struct IconPath {
             guard abs(d.y) > 0.0001, xMin < Float(width), yMin < Float(height), yMax > 0 else { return }
             let slope = d.x * copysignf(IconShaderMath.reciprocal(abs(d.y)), d.y)
             let intercept = from.x.addingProduct(-from.y, slope)
-            let start = Int(max(0, floorf(xMin)))
+            let start = min(last, Int(max(0, floorf(xMin))))
             let direction: Float = d.y > 0 ? 1 : -1
             let top = min(from.y, to.y), bottom = max(from.y, to.y)
             // Beyond the guard band the GPU clips the two triangles. The new
@@ -393,12 +452,12 @@ struct IconPath {
                 let a = max(Float(y) + origin.y, top)
                 let b = min(Float(y + 1) + origin.y, bottom)
                 let full = direction * (b - a)
-                let end = min(width, max(start, Int(min(Float(width), max(0, ceilf(xMax))))))
+                let end = min(last, max(start, Int(min(Float(width), max(0, ceilf(xMax))))))
                 for x in start..<end {
                     let i = y * width + x
                     areas[i] += direction * area(Float(x) + origin.x, from: a, to: b, slope: slope, intercept: intercept)
                 }
-                for x in end..<width {
+                for x in end..<last {
                     let i = y * width + x
                     areas[i] += full
                 }

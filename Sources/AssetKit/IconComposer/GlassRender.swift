@@ -144,17 +144,18 @@ enum GlassRender {
         return (channel(p.0, q.0), channel(p.1, q.1), channel(p.2, q.2), alpha)
     }
 
-    /// An SVG's gradient and translucency span the drawn shape. A bitmap keeps its full rect.
-    static func rowBounds(_ a: [Float]) -> (left: Int, top: Int, height: Int)? {
-        var left = n, top = n, bottom = -1
+    /// Where an SVG that librsvg has drawn starts and ends.
+    static func bounds(_ a: [Float]) -> SIMD4<Float>? {
+        var left = n, top = n, right = 0, bottom = 0
         for y in 0..<n {
-            let row = y * n
-            for x in 0..<n where a[row + x] > 0 {
-                left = min(left, x); top = min(top, y); bottom = y
-                break
-            }
+            let row = a[(y * n)..<((y + 1) * n)]
+            guard let first = row.firstIndex(where: { $0 > 0 }), let last = row.lastIndex(where: { $0 > 0 }) else { continue }
+            left = min(left, first - y * n)
+            right = max(right, last - y * n + 1)
+            top = min(top, y)
+            bottom = y + 1
         }
-        return bottom < top ? nil : (left, top, bottom - top + 1)
+        return bottom > top ? SIMD4(Float(left), Float(top), Float(right), Float(bottom)) : nil
     }
 
     // MARK: resampling and placement
@@ -166,16 +167,18 @@ enum GlassRender {
         return 0
     }
 
-    /// Cubic (Keys a=-0.5) resampling weights: for each output index, 4 (index, weight) taps.
-    static func taps(input: Int, output: Int) -> [(Int, [Float])] {
-        (0..<output).map { o in
+    /// Cubic (Keys a=-0.5) resampling weights: for each output index that is
+    /// on the canvas, 4 (index, weight) taps.
+    static func taps(input: Int, output: Int, origin: Int) -> (visible: Range<Int>, taps: [(Int, [Float])]) {
+        let low = min(max(0, -origin), output), high = max(low, min(output, n - origin))
+        return (low..<high, (low..<high).map { o in
             let x = (Float(o) + 0.5) * Float(input) / Float(output) - 0.5
             let lo = Int(x.rounded(.down)) - 1
             var w = (0..<4).map { keys(Float(lo + $0) - x) }
             let s = w.reduce(0, +)
             w = w.map { $0 / s }
             return (lo, w)
-        }
+        })
     }
 
     /// Source image (straight sRGB 8-bit) -> premultiplied planes resampled to `size`, placed
@@ -193,12 +196,12 @@ enum GlassRender {
             let c = (Float(p.r) / 255, Float(p.g) / 255, Float(p.b) / 255)
             src[0][i] = c.0 * a; src[1][i] = c.1 * a; src[2][i] = c.2 * a; src[3][i] = a
         }
-        let tx = taps(input: sw, output: dw)
-        let ty = taps(input: sh, output: dh)
+        let (columns, tx) = taps(input: sw, output: dw, origin: origin.0)
+        let (rows, ty) = taps(input: sh, output: dh, origin: origin.1)
         var out = Image()
-        var row = [Float](repeating: 0, count: dh * sw)
+        var row = [Float](repeating: 0, count: rows.count * sw)
         for ch in 0..<4 {
-            for oy in 0..<dh {
+            for oy in 0..<rows.count {
                 let (lo, wt) = ty[oy]
                 for k in 0..<4 {
                     let sy = min(max(lo + k, 0), sh - 1), f = wt[k]
@@ -210,12 +213,10 @@ enum GlassRender {
                     }
                 }
             }
-            for oy in 0..<dh {
-                let cy = origin.1 + oy
-                guard cy >= 0, cy < n else { continue }
-                for ox in 0..<dw {
-                    let cx = origin.0 + ox
-                    guard cx >= 0, cx < n else { continue }
+            for oy in 0..<rows.count {
+                let cy = origin.1 + rows.lowerBound + oy
+                for ox in 0..<columns.count {
+                    let cx = origin.0 + columns.lowerBound + ox
                     let (lo, wt) = tx[ox]
                     var v: Float = 0
                     for k in 0..<4 { v += row[oy * sw + min(max(lo + k, 0), sw - 1)] * wt[k] }
@@ -238,6 +239,53 @@ enum GlassRender {
     struct Output {
         let bgra: [UInt8]
         let gray16: [UInt8]?
+    }
+
+    /// A layer at its place on the canvas, in one appearance.
+    private struct Part {
+        private typealias C = IconComposerCompiler
+        private let image: IconComposerCompiler.LoadedImage
+        let size, origin: (Int, Int)
+        let fill: IconComposerCompiler.Fill?
+        let hasGlass, isVector: Bool
+        let opacity: Float
+        let mode: UInt32
+        /// The glass of an SVG has the shape a fill for the layer has.
+        let drawing, shape: SVGPaints.Drawing?
+        /// The boxes around what is painted and around the glass.
+        let area, glassArea: SIMD4<Float>?
+
+        init(_ layer: IconComposerCompiler.Layer, image: IconComposerCompiler.LoadedImage,
+             group: IconComposerCompiler.Group, fill: IconComposerCompiler.Fill?, appearance: Appearance?) {
+            let rect = C.placedRect(image: image, layer: layer, group: group)
+            let size = (rect.w, rect.h), origin = (rect.ox, rect.oy)
+            self.image = image
+            self.fill = fill
+            self.size = size
+            self.origin = origin
+            hasGlass = layer.glass(appearance)
+            isVector = layer.imageName(appearance).lowercased().hasSuffix(".svg")
+            opacity = C.resolveOpacity(layer.opacities, appearance: appearance)
+            mode = C.blendModeWord(C.specializedValue(layer.blends, appearance: appearance))
+            shape = image.shape?.fitted(to: size, isFill: fill != nil)
+            drawing = fill == nil ? image.drawing?.fitted(to: size) : shape
+            if let shape, let drawing {
+                area = drawing.extent(size: size, origin: origin)
+                glassArea = fill == nil ? shape.extent(size: size, origin: origin) : area
+            } else if isVector {
+                area = bounds(place(image, size: size, origin: origin, mask: fill == nil ? nil : image.mask).a)
+                glassArea = fill != nil || image.mask == nil ? area
+                    : bounds(place(image, size: size, origin: origin, mask: image.mask).a)
+            } else {
+                area = SIMD4(Float(origin.0), Float(origin.1), Float(origin.0 + size.0), Float(origin.1 + size.1))
+                glassArea = area
+            }
+        }
+
+        /// A bitmap, or what librsvg has made of an SVG or of the shape of its glass.
+        func raster(asShape: Bool = false, tinted: Bool = false) -> Image {
+            place(image, size: size, origin: origin, mask: fill != nil || asShape ? image.mask : nil, tinted: tinted)
+        }
     }
 
     static func render(model: IconComposerCompiler.IconModel, images: [String: IconComposerCompiler.LoadedImage],
@@ -270,14 +318,23 @@ enum GlassRender {
             C.resolveBlur(group.blurs, appearance: appearance) > 0 && group.opacity(appearance) > 0
                 && group.layers.contains { $0.glass(appearance) && images[$0.imageName(appearance)] != nil }
         } ? 1 : 0
-        for y in 0..<n {
+        func background(row y: Int) -> (Int) -> SIMD3<Float> {
             let t = (Float(y) + 0.5) * (1.25 / Float(n)) - 0.125
             let c = opaque.map { sample($0, at: t, smooth: false) } ?? (0, 0, 0, 1)
+            let row = (y + inset) % 32 * 32
+            return { x in
+                let j = (row + (x + inset) % 32) * 3
+                return SIMD3(IconColorPipeline.half(c.0 + noise[j]), IconColorPipeline.half(c.1 + noise[j + 1]),
+                             IconColorPipeline.half(c.2 + noise[j + 2]))
+            }
+        }
+        for y in 0..<n {
+            let color = background(row: y)
             for x in 0..<n {
-                let i = y * n + x, j = (((y + inset) % 32) * 32 + (x + inset) % 32) * 3
-                canvas.r[i] = IconColorPipeline.half(c.0 + noise[j])
-                canvas.g[i] = IconColorPipeline.half(c.1 + noise[j + 1])
-                canvas.b[i] = IconColorPipeline.half(c.2 + noise[j + 2])
+                let i = y * n + x, c = color(x)
+                canvas.r[i] = c.x
+                canvas.g[i] = c.y
+                canvas.b[i] = c.z
             }
         }
         let contrast = fillForRim.map(IconRim.contrast)
@@ -286,14 +343,12 @@ enum GlassRender {
             let groupOpacity = group.opacity(appearance)
             guard groupOpacity > 0 else { continue }
             let spec = C.resolveShadow(group.shadows, appearance: appearance)
-            let extraPass = group.layers.contains { layer in
-                guard let image = images[layer.imageName(appearance)], let drawing = image.drawing else { return false }
-                let inherited = appearance == .dark && C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) != nil
-                return drawing.needsOffscreenPaint(replacingFill: inherited || C.resolveFill(layer.fills, appearance: appearance) != nil)
+            func fill(_ layer: C.Layer, _ image: C.LoadedImage) -> C.Fill? {
+                (appearance == .dark ? C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) : nil)
+                    ?? C.resolveFill(layer.fills, appearance: appearance)
             }
             var shadow = IconShadow(colored: !tinted && spec.kind == "layer-color",
-                                    opacity: spec.style == 0 ? 0 : spec.opacity * groupOpacity, extraPass: extraPass,
-                                    layerOpacity: group.layers.count == 1 ? C.resolveOpacity(group.layers[0].opacities, appearance: appearance) : 1)
+                                    opacity: spec.style == 0 ? 0 : spec.opacity * groupOpacity)
             // An out-of-gamut SVG solid promotes the group's monochrome
             // surface to extended gray. That surface stays in half precision.
             let extended = tinted && group.layers.contains {
@@ -302,55 +357,70 @@ enum GlassRender {
             let surface: IconBlend.Surface = tinted && !extended ? .tinted : .color
             var content = Image()
             var glassMask: [Float]?
-            var minX = Float.infinity, maxX = -Float.infinity
-            var minY = Float.infinity, maxY = -Float.infinity
-            for layer in group.layers.reversed() {
-                let imageName = layer.imageName(appearance)
-                guard let image = images[imageName] else { continue }
-                let rect = C.placedRect(image: image, layer: layer, group: group)
-                let (ox, oy, pw, ph) = (rect.ox, rect.oy, rect.w, rect.h)
-                let inherited = appearance == .dark
-                    ? C.automaticDarkFill(model, layer: layer, lightShape: image.lightShape) : nil
-                let hasGlass = layer.glass(appearance)
-                var silhouette = hasGlass ? glassMask ?? [Float](repeating: 0, count: count) : nil
-                if hasGlass { glassMask = nil }
+            var field: IconGlass?
+            let lightsLayers = group.lightsLayers(appearance)
+            var drawn = false
+            // Where the layers with glass are: the translucency fades over it, the backdrop blurs in it.
+            var low = SIMD2<Float>(repeating: .infinity), high = SIMD2<Float>(repeating: -.infinity)
+            let parts = group.layers.reversed().compactMap { layer in
+                images[layer.imageName(appearance)].map {
+                    Part(layer, image: $0, group: group, fill: fill(layer, $0), appearance: appearance)
+                }
+            }
+            // The layers of a group share a texture that is as large as all of
+            // them. The pixels and the noise of each one count from its corner.
+            let painted = parts.filter { $0.opacity > 0 }.compactMap(\.area)
+            let page = painted.count > 1 ? SVGPaints.Drawing.enclosing(painted) : nil
+            for part in parts {
+                let (size, origin, fill) = (part.size, part.origin, part.fill)
+                let corner = (page ?? part.area).map { SIMD2(Int($0.x), Int($0.y)) } ?? .zero
+                let drawing = fill == nil ? part.drawing : part.drawing?.settled(size: size, origin: origin, shift: 0 &- corner)
+                var silhouette = part.hasGlass ? glassMask ?? [Float](repeating: 0, count: count) : nil
+                if part.hasGlass { glassMask = nil }
                 var placed: Image
-                if let drawing = image.drawing {
-                    placed = drawing.draw(size: (pw, ph), origin: (ox, oy), replacingFill: inherited != nil,
-                                          tinted: tinted, silhouette: &silhouette)
-                } else {
-                    placed = place(image, size: (pw, ph), origin: (ox, oy),
-                                   mask: inherited == nil ? nil : image.darkMask, tinted: tinted)
-                    if hasGlass {
-                        if imageName.lowercased().hasSuffix(".svg") {
-                            for i in 0..<count where placed.a[i] >= 0.002 { silhouette?[i] = 1 }
-                        } else {
-                            IconDistance.addBitmap(placed.a, to: &silhouette!)
+                if let drawing, let shape = part.shape?.settled(size: size, origin: origin, shift: SIMD2(1, 1)) {
+                    if fill != nil, page == nil, shape.isCut == drawing.isCut {
+                        placed = shape.draw(size: size, origin: origin, tinted: tinted, silhouette: &silhouette)
+                    } else {
+                        var none: [Float]?
+                        placed = drawing.draw(size: size, origin: origin, tinted: tinted, silhouette: &none, page: page)
+                        if part.hasGlass {
+                            _ = shape.draw(size: size, origin: origin, tinted: false, silhouette: &silhouette)
                         }
                     }
-                }
-                if hasGlass { glassMask = silhouette }
-                let fill = inherited ?? C.resolveFill(layer.fills, appearance: appearance)
-                if inherited != nil {
-                    let peak = placed.a.max() ?? 0
-                    if peak > 0.05 {
-                        for i in 0..<count where placed.a[i] > 0 { placed.a[i] = min(1, placed.a[i] / peak) }
+                } else {
+                    placed = part.raster(tinted: tinted)
+                    if part.hasGlass, part.isVector {
+                        let covered = fill == nil ? part.raster(asShape: true).a : placed.a
+                        for i in 0..<count where covered[i] > 0 {
+                            let a = min(covered[i], 1), below = silhouette?[i] ?? 0
+                            silhouette?[i] = IconColorPipeline.halfFMA(below, 1 - a, a)
+                        }
+                    } else if part.hasGlass {
+                        IconDistance.addBitmap(placed.a, to: &silhouette!)
                     }
                 }
-                let rows = imageName.lowercased().hasSuffix(".svg")
-                    ? rowBounds(placed.a) ?? silhouette.flatMap(rowBounds) : (left: ox, top: oy, height: ph)
-                guard let rows else { continue }
-                let area = image.drawing?.extent(size: (pw, ph), origin: (ox, oy))
-                minX = min(minX, area?.x ?? Float(ox))
-                maxX = max(maxX, area?.z ?? Float(ox + pw))
-                minY = min(minY, area?.y ?? Float(rows.top))
-                maxY = max(maxY, area?.w ?? Float(rows.top + rows.height))
+                if part.hasGlass, let area = part.glassArea {
+                    low = pointwiseMin(low, area.lowHalf)
+                    high = pointwiseMax(high, area.highHalf)
+                    drawn = true
+                }
+                if let silhouette {
+                    if lightsLayers {
+                        let own = distances.field(silhouette)
+                        if field == nil { field = own } else { field?.cover(with: own) }
+                    } else {
+                        glassMask = silhouette
+                    }
+                }
+                guard part.opacity > 0, let area = part.area else { continue }
+                drawn = true
                 let layerStops = fill.map { stops($0, monochrome: tinted) }
                 if let fillStops = layerStops {
-                    let projection = fillStops.count > 1 ? image.drawing?.layerGradient(
-                        size: (pw, ph), origin: (ox, oy), viewport: SIMD2(rows.left, rows.top)) : nil
+                    let projection = fillStops.count > 1 ? drawing?.layerGradient(
+                        size: size, origin: origin, viewport: corner) : nil
                     for y in 0..<n {
-                        let row = sample(fillStops, at: (Float(y - rows.top) + 0.5) / Float(rows.height), smooth: true)
+                        let row = sample(fillStops, at: (Float(y) + 0.5 - area.y) / (area.w - area.y), smooth: true)
                         for x in 0..<n {
                             let i = y * n + x
                             guard placed.a[i] > 0 else { continue }
@@ -359,7 +429,7 @@ enum GlassRender {
                             } ?? row
                             let a = placed.a[i] * c.3
                             if fillStops.count > 1 {
-                                let j = (((y - rows.top) & 31) * 32 + ((x - rows.left) & 31)) * 3
+                                let j = (((y - corner.y) & 31) * 32 + ((x - corner.x) & 31)) * 3
                                 let cover = placed.a[i]
                                 func channel(_ value: Float, _ dither: Float) -> Float {
                                     IconColorPipeline.halfFMA(c.3, dither, value * c.3) * cover
@@ -376,8 +446,7 @@ enum GlassRender {
                         }
                     }
                 }
-                let opacity = C.resolveOpacity(layer.opacities, appearance: appearance)
-                if tinted, fill == nil, image.drawing == nil {
+                if tinted, fill == nil, drawing == nil {
                     for i in 0..<count where placed.a[i] > 0 {
                         let v = IconBlend.luma(IconColorPipeline.half(placed.r[i]), IconColorPipeline.half(placed.g[i]),
                                                IconColorPipeline.half(placed.b[i]))
@@ -386,25 +455,22 @@ enum GlassRender {
                         placed.b[i] = v
                     }
                 }
-                let mode = C.blendModeWord(C.specializedValue(layer.blends, appearance: appearance))
-                shadow?.add(image.drawing, placed: placed, size: (pw, ph), origin: (ox, oy), extent: area,
-                            rows: (rows.top, rows.height),
-                            fill: layerStops, inherited: inherited != nil, mode: mode, opacity: opacity)
-                IconBlend.draw(placed, on: &content, mode: mode, surface: surface, opacity: opacity)
+                shadow?.add(drawing, placed: placed, size: size, origin: origin, extent: area,
+                            fill: layerStops, mode: part.mode, opacity: part.opacity)
+                IconBlend.draw(placed, on: &content, mode: part.mode, surface: surface, opacity: part.opacity)
             }
-            guard minY < maxY else { continue }
+            guard drawn else { continue }
             if tinted { IconBlend.resolveTint(&content, extended: extended) }
-            let bounds = (minY, maxY - minY)
             shadow?.draw(on: &canvas)
             let tr = C.resolveTranslucency(group.translucency, appearance: appearance)
-            let field = glassMask.map { distances.field($0) }
+            if let glassMask { field = distances.field(glassMask) }
+            if !(low.y < high.y) { field = nil }
             let blur = C.resolveBlur(group.blurs, appearance: appearance)
             if let field, blur > 0 {
-                let backdrop = IconBackdrop(radius: 64 * min(blur, 1), low: SIMD2(minX, minY),
-                                            high: SIMD2(maxX, maxY))
-                backdrop.apply(to: &canvas, field: field)
+                let backdrop = IconBackdrop(radius: 64 * min(blur, 1), low: low, high: high)
+                backdrop.apply(to: &canvas, field: field, background: background)
             }
-            let mask = tr > 0 ? field?.translucency(tr, bounds: bounds) : nil
+            let mask = tr > 0 ? field?.translucency(tr, bounds: (low.y, high.y - low.y)) : nil
             IconBlend.draw(content, on: &canvas, mode: group.blendMode(appearance), surface: .canvas,
                            opacity: groupOpacity, mask: mask)
             field?.illuminate(&canvas, specular: group.specular(appearance), brightBackground: contrast == .bright,

@@ -122,6 +122,7 @@ public enum IconComposerCompiler {
         var blends: [[String: Any]] = []
         var speculars: [[String: Any]] = []
         var hiddens: [[String: Any]] = []
+        var lightings: [[String: Any]] = []
         /// The group's "name" in icon.json (Element X's "Background"): its facet is "<icon>/<name>"
         var name: String? = nil
 
@@ -140,6 +141,12 @@ public enum IconComposerCompiler {
         func specular(_ appearance: Appearance?) -> Bool {
             specializedValue(speculars, appearance: appearance) as? Bool ?? true
         }
+
+        /// Whether each layer has glass edges of its own ("lighting" is
+        /// "individual", the default) or the group's outline has ("combined").
+        func lightsLayers(_ appearance: Appearance?) -> Bool {
+            (specializedValue(lightings, appearance: appearance) as? String ?? "individual") == "individual"
+        }
     }
 
     struct IconModel {
@@ -149,8 +156,14 @@ public enum IconComposerCompiler {
 
     enum IconComposerError: Error, CustomStringConvertible {
         case corruptJSON
+        case nestedSVG
 
-        var description: String { "icon.json is not a JSON object" }
+        var description: String {
+            switch self {
+            case .corruptJSON: "icon.json is not a JSON object"
+            case .nestedSVG: "an SVG has more than \(SVGPaints.maximumDepth) elements inside each other"
+            }
+        }
     }
 
     static func jsonDoubles(_ value: Any?) -> [Double] {
@@ -213,6 +226,9 @@ public enum IconComposerCompiler {
                     glasses: layer["glass"].map { [["value": $0]] }
                         ?? layer["glass-specializations"] as? [[String: Any]] ?? []))
             }
+            // actool drops hidden layers first, then what has become an empty
+            // group, and only then names the groups.
+            guard !layers.isEmpty else { continue }
             // A plain "shadow" wins over shadow-specializations (actool 27.3)
             let shadows = group["shadow"].map { [["value": $0]] }
                 ?? group["shadow-specializations"] as? [[String: Any]] ?? []
@@ -236,6 +252,7 @@ public enum IconComposerCompiler {
                 blends: specializations("blend-mode"),
                 speculars: specializations("specular"),
                 hiddens: specializations("hidden"),
+                lightings: specializations("lighting"),
                 name: group["name"] as? String))
         }
         // A plain fill is the light background (`backgroundFill` has the dark
@@ -534,10 +551,12 @@ public enum IconComposerCompiler {
         var pixels: [Pixel]
         /// An SVG whose colors are all light (`SVGPaints`); a bitmap never is.
         var lightShape = false
-        /// An automatic dark fill paints the interior even for fill="none".
-        var darkMask: [UInt8]?
         var tintedPixels: [Pixel]?
         var drawing: SVGPaints.Drawing?
+        /// What the glass and a fill for the layer cover, an unpainted interior
+        /// included: with a drawing as vectors, else as pixels.
+        var shape: SVGPaints.Drawing?
+        var mask: [UInt8]?
     }
 
     static func decodePNG(_ bytes: Data) throws -> LoadedImage {
@@ -556,46 +575,44 @@ public enum IconComposerCompiler {
         return LoadedImage(width: image.size.x, height: image.size.y, pixels: rgba.map { Pixel(r: $0.r, g: $0.g, b: $0.b, a: $0.a) })
     }
 
-    static func loadSVG(_ data: Data, needsTint: Bool = true) throws -> LoadedImage {
-        let (w, h) = svgPixelSize(data)
+    /// The pixels are only needed where the vectors aren't drawn without librsvg.
+    static func loadSVG(_ data: Data, needsTint: Bool = true, needsPixels: Bool = true) throws -> LoadedImage {
         let svg = SVGPaints.layer(data)
+        guard !svg.isTooDeep else { throw IconComposerError.nestedSVG }
+        // librsvg reports an error for more than 32767 pixels.
+        let size = svg.size.clamped(lowerBound: .one, upperBound: .init(repeating: 0x1p20)).rounded(.toNearestOrAwayFromZero)
+        guard needsPixels || svg.drawing == nil else {
+            return LoadedImage(width: Int(size.x), height: Int(size.y), pixels: [], lightShape: svg.light,
+                               drawing: svg.drawing, shape: svg.shape)
+        }
         func rasterize(_ source: Data) throws -> LoadedImage {
             let png = try RsvgConvertRasterizer()
-                .rasterize(svgData: source, pixelWidth: UInt32(w), pixelHeight: UInt32(h))
+                .rasterize(svgData: source, pixelWidth: UInt32(size.x), pixelHeight: UInt32(size.y))
             return try decodePNG(png)
         }
         var image = try rasterize(svg.raster)
         image.lightShape = svg.light
         image.drawing = svg.drawing
-        if let mask = svg.darkMask { image.darkMask = try rasterize(mask).pixels.map(\.a) }
+        image.shape = svg.shape
+        image.mask = try svg.mask.map { try rasterize($0).pixels.map(\.a) }
         if needsTint, let tinted = svg.tinted { image.tintedPixels = try rasterize(tinted).pixels }
         return image
-    }
-
-    static func svgPixelSize(_ data: Data) -> (Int, Int) {
-        let text = String(decoding: data.prefix(512), as: UTF8.self)
-        func attr(_ name: String) -> Int? {
-            guard let range = text.range(of: "\(name)=\"") else { return nil }
-            let token = text[range.upperBound...].prefix { $0.isNumber || $0 == "." }
-            guard let value = Double(token) else { return nil }
-            return max(1, Int(value.rounded()))
-        }
-        return (attr("width") ?? canvasSide, attr("height") ?? canvasSide)
     }
 
     /// Image pixels times scale, centered, plus layer and group translation. Origin is floored:
     /// half-pixel translations in AppIconAlternate2 land on the assetutil LayerPosition.
     static func placedRect(image: LoadedImage, layer: Layer, group: Group) -> (ox: Int, oy: Int, w: Int, h: Int) {
         let s = layer.scale * group.scale
-        let w = max(1, Int((Double(image.width) * s).rounded()))
-        let h = max(1, Int((Double(image.height) * s).rounded()))
+        // The catalog has 32 bits for each of them.
+        func pixels(_ value: Double) -> Int { Int(max(-0x1p31, min(0x1p31 - 1, value))) }
+        let w = max(1, pixels((Double(image.width) * s).rounded()))
+        let h = max(1, pixels((Double(image.height) * s).rounded()))
         let tx = layer.translation.0 * group.scale + group.translation.0
         let ty = layer.translation.1 * group.scale + group.translation.1
-        let ox = Int(((Double(canvasSide - w) / 2) + tx).rounded(.down))
-        let oy = Int(((Double(canvasSide - h) / 2) + ty).rounded(.down))
+        let ox = pixels(((Double(canvasSide - w) / 2) + tx).rounded(.down))
+        let oy = pixels(((Double(canvasSide - h) / 2) + ty).rounded(.down))
         return (ox, oy, w, h)
     }
-
 
     /// Renders the 1024 px pre-render for one appearance as opaque BGRA, following
     /// IconRendering's display list (GlassRender).
@@ -626,7 +643,7 @@ public enum IconComposerCompiler {
                     let data = try Data(contentsOf: url)
                     if imageName.lowercased().hasSuffix(".svg") {
                         svgSources[imageName] = data
-                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName))
+                        images[imageName] = try loadSVG(data, needsTint: tintSources.contains(imageName), needsPixels: false)
                     } else {
                         images[imageName] = try decodePNG(data)
                     }
@@ -820,7 +837,8 @@ public enum IconComposerCompiler {
                     shadowOpacity: shadow.opacity,
                     blendMode: group.blendMode(appearance),
                     opacity: group.opacity(appearance),
-                    specular: group.specular(appearance)))
+                    specular: group.specular(appearance),
+                    lightsLayers: group.lightsLayers(appearance)))
             }
             stackRenditions.append(Rendition(
                 name: input.name, idiom: .universal, scale: .x1,

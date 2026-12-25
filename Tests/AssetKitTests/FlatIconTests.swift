@@ -19,7 +19,7 @@ struct FlatIconTests {
         for y in 212..<812 {
             for x in 212..<812 { pixels[y * 1024 + x] = C.Pixel(r: color.0, g: color.1, b: color.2, a: alpha) }
         }
-        return C.LoadedImage(width: 1024, height: 1024, pixels: pixels)
+        return C.LoadedImage(width: 1024, height: 1024, pixels: pixels, mask: pixels.map { $0.a > 0 ? 255 : 0 })
     }
 
     /// A 1024 px layer image, a white disc of `radius` around (512, `cy`), clear around it.

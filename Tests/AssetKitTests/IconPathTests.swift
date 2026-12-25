@@ -97,6 +97,16 @@ struct IconPathTests {
         }
     }
 
+    // Half of a chord across the left edge of the surface is clipped. What the
+    // edges leave over right of the last point isn't drawn.
+    @Test("A path ends with its last control point")
+    func lastColumn() throws {
+        let path = try fill("M-200 100L200.4 150V300L-200 500Z")
+        let mask = path.raster(scale: 1, offset: .zero, width: 256, height: 512, viewport: SIMD2(256, 512))
+        #expect((0..<512).allSatisfy { y in (202..<256).allSatisfy { mask[y * 256 + $0] == 0 } })
+        #expect(mask[250 * 256 + 100] == 1)
+    }
+
     @Test("The glass mask clips a path at its fractional bounds")
     func pathMask() throws {
         let svg = """
@@ -105,10 +115,9 @@ struct IconPathTests {
         </svg>
         """
         let image = try IconComposerCompiler.loadSVG(Data(svg.utf8))
-        let drawing = try #require(image.drawing)
-        var mask: [Float]? = Array(repeating: 0, count: 1024 * 1024)
-        let visible = drawing.draw(size: (1024, 1024), origin: (0, 0), replacingFill: false,
-                                   tinted: false, silhouette: &mask)
+        var none: [Float]?, mask: [Float]? = Array(repeating: 0, count: 1024 * 1024)
+        let visible = try #require(image.drawing).draw(size: (1024, 1024), origin: (0, 0), tinted: false, silhouette: &none)
+        _ = try #require(image.shape).draw(size: (1024, 1024), origin: (0, 0), tinted: false, silhouette: &mask)
         let i = 316 * 1024 + 512
         #expect(visible.a[i] == 0.75)
         #expect(mask?[i] == 0.6328125)

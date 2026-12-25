@@ -292,16 +292,16 @@ struct IconDistance {
     }
 
     struct Cache {
-        // Color and appearance can change without altering a group's mask.
-        // Limit retention to one mask per icon compilation.
-        private var last: (mask: [Float], field: IconGlass)?
+        // Color and appearance can change without altering a layer's mask.
+        // Limit retention to the first few masks per icon compilation.
+        private var fields: [(mask: [Float], field: IconGlass)] = []
 
         mutating func field(_ mask: [Float]) -> IconGlass {
-            if let last, last.mask == mask { return last.field }
+            if let known = fields.first(where: { $0.mask == mask }) { return known.field }
             let grid = IconDistance(mask: mask)
             let (red, centered) = grid.distances(grid.padded(mask))
             let field = IconGlass(red: red, normal: grid.normals(centered, red: red))
-            last = (mask, field)
+            if fields.count < 4 { fields.append((mask, field)) }
             return field
         }
     }

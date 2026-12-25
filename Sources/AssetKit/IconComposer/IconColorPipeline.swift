@@ -170,24 +170,33 @@ enum IconColorPipeline {
     // goes through bounded Generic RGB, then into linear sRGB for RenderBox.
     // The clipping must happen between the two color transforms.
     static func gradientStop(_ rgb: RGB, displayP3: Bool) -> RGB {
+        linear(generic: generic(RGB(decode(rgb.x), decode(rgb.y), decode(rgb.z)), displayP3: displayP3))
+    }
+
+    /// Linear light in Generic RGB's own encoding.
+    static func generic(_ linear: RGB, displayP3: Bool = false) -> RGB {
         let r = displayP3 ? RGB(1.19309914, -0.06821336, -0.017564224)
                           : RGB(0.9748596, -0.020008111, 0.0016837505)
         let g = displayP3 ? RGB(-0.19070818, 1.1057743, -0.07711326)
                           : RGB(0.027293762, 1.0542303, 0.0015554272)
         let b = displayP3 ? RGB(-0.0023909213, -0.037560903, 1.0946774)
                           : RGB(-0.002153419, -0.034222253, 0.99676085)
-        let rg = (g * decode(rgb.y)).addingProduct(r, RGB(repeating: decode(rgb.x)))
-        let generic = rg.addingProduct(b, RGB(repeating: decode(rgb.z)))
+        let rg = (g * linear.y).addingProduct(r, RGB(repeating: linear.x))
+        let v = rg.addingProduct(b, RGB(repeating: linear.z))
         func channel(_ v: Float) -> Float {
             let x = clip(v)
-            let encoded = x < 1 / 512 ? x * 16 : power(x, 1 / 1.8)
-            return encoded < 1 / 32 ? encoded / 16 : power(encoded, 1.8)
+            return x < 1 / 512 ? x * 16 : power(x, 1 / 1.8)
         }
-        let green = RGB(-0.026545243, 0.94800884, -0.0014344937) * channel(generic.y)
+        return RGB(channel(v.x), channel(v.y), channel(v.z))
+    }
+
+    static func linear(generic v: RGB) -> RGB {
+        func channel(_ v: Float) -> Float { v < 1 / 32 ? v / 16 : power(v, 1.8) }
+        let green = RGB(-0.026545243, 0.94800884, -0.0014344937) * channel(v.y)
         let red = RGB(1.0252417, 0.019400764, -0.0017621303)
         let blue = RGB(0.0013035525, 0.032590352, 1.0031966)
-        return green.addingProduct(red, RGB(repeating: channel(generic.x)))
-            .addingProduct(blue, RGB(repeating: channel(generic.z)))
+        return green.addingProduct(red, RGB(repeating: channel(v.x)))
+            .addingProduct(blue, RGB(repeating: channel(v.z)))
     }
 
     private static func word(_ x: Float) -> UInt16 {
@@ -225,9 +234,12 @@ enum IconColorPipeline {
         return Float16(encode(rg.addingProduct(p.z, 0.06657308))).bitPattern
     }
 
-    // RGB amplitudes recovered from two uniform, near-black renderings.
-    // The second period is measured separately by sweeping the remainder of
-    // every 16-bit input to vImage's reproducible ordered blue noise dither.
+    // RenderBox's noise for gradients is the mean, rounded down, of the two
+    // 32 by 32 textures LDR_RGB1_40 and LDR_RGB1_42 (blue, green, red) in
+    // Christoph Peters' CC0 blue noise set. The other 127 by 127 thresholds
+    // belong to vImage's reproducible ordered dither with uniform blue noise.
+    // They were measured by finding, for every position, the 16-bit input to
+    // vImageConvert_ARGB16UtoARGB8888_dithered where the result goes up.
     static let noise: [Float] = PackageResources.Dither_dat.prefix(32 * 32 * 3).map {
         halfFMA(half(Float($0) / 255), half(2 / 255), half(-1 / 255))
     }

@@ -7,8 +7,22 @@ struct IconGlass {
     private typealias Color = IconColorPipeline
     private static let n = GlassRender.n
 
-    let red: [Float]
-    let normal: [SIMD2<Float>]
+    private(set) var red: [Float]
+    private(set) var normal: [SIMD2<Float>]
+
+    init(red: [Float], normal: [SIMD2<Float>]) {
+        self.red = red
+        self.normal = normal
+    }
+
+    /// A layer's glass hides the glass of the layers below it, up to 0.9
+    /// pixels outside its own edge.
+    mutating func cover(with upper: IconGlass) {
+        for i in red.indices where upper.red[i] >= 2039 / 4096 {
+            red[i] = upper.red[i]
+            normal[i] = upper.normal[i]
+        }
+    }
 
     private static func width(_ value: Float, _ x: Float, _ y: Float) -> Float {
         let dx = Color.half(abs(x - value))

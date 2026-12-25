@@ -8,15 +8,17 @@ import Glibc
 /// SVG text uses the same path renderer as geometric shapes. Request outlines
 /// in font units so there is no intervening hinted bitmap or 8-bit mask.
 enum IconText {
-    static func outline(_ text: String, origin: SIMD2<Float>, size: Float, family: String = "serif") -> IconPath? {
+    static func outline(_ text: String, origin: SIMD2<Float>, size: Float, newRoman: Bool = false) -> IconPath? {
         guard size > 0, !text.isEmpty else { return nil }
-        let newRoman = family == "Times New Roman"
         #if canImport(CoreText)
         let name = (newRoman ? "TimesNewRomanPSMT" : "Times-Roman") as CFString
         let units = CGFloat(CTFontGetUnitsPerEm(CTFontCreateWithName(name, 0, nil)))
         let font = CTFontCreateWithName(name, units, nil)
+        // CoreSVG passes its letter spacing as the kern. A zero turns off the
+        // font's own kerning pairs.
         let attr = NSAttributedString(string: text, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTKernAttributeName as String): 0
         ])
         let line = CTLineCreateWithAttributedString(attr)
         guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return nil }
@@ -178,7 +180,10 @@ enum IconText {
         close(funcs, { _, raw, _, _ in Builder.get(raw).path.close() }, nil, nil)
         add(buffer, text, -1, 0, -1)
         guess(buffer)
-        shape(font, buffer, nil, 0)
+        // hb_feature_t is a tag, a value and a range. CoreSVG draws without
+        // the font's kerning pairs.
+        var kern: [UInt32] = [0x6b65726e, 0, 0, .max]
+        shape(font, buffer, &kern, 1)
         var count: UInt32 = 0, positionCount: UInt32 = 0
         guard let glyphs = infos(buffer, &count), let layout = positions(buffer, &positionCount),
               count == positionCount, count > 0, units(face) > 0 else { return nil }

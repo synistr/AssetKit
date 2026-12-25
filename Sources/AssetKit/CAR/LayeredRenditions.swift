@@ -96,6 +96,8 @@ struct IconStackChild: Sendable {
     var blendMode: UInt32 = 0
     var opacity: Float = 1
     var specular = true
+    /// Every layer has glass edges of its own (`gathersSpecularByElement`).
+    var lightsLayers = true
 }
 
 /// The Icon Composer icon stack ("IconImageStack", CSI layout 1019). One
@@ -365,7 +367,7 @@ extension CSIWriter {
         blur.writeZeros(12)
         for child in body.children.dropFirst() {
             blur.writeLE(UInt32(1))
-            blur.writeLE(UInt32(0x200))
+            blur.writeLE(UInt32(child.lightsLayers ? 0x200 : 0))
             blur.write(byte: 0x00)
             blur.writeLE(child.blurStrength.bitPattern)
         }

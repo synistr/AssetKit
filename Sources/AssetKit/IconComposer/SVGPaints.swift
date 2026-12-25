@@ -12,28 +12,37 @@ import FoundationXML
 /// `display="none"` or outside the canvas is not light; neither is 97 %
 /// white beside 3 % black. An SVG that paints no color is light.
 ///
-/// What counts, from the probes: the fill (black unless set) and stroke of
-/// each shape, `<text>` included, in the root `<svg>`, nested `<svg>`s, `<g>`s
-/// and top-level `<symbol>`s; a `<use>` of a shape, with the `<use>`'s own
-/// fill inherited; every stop of a gradient a shape paints with, through its
-/// `href` chain. Not counted: the content of `<defs>`, `<a>`, `<switch>`,
-/// `<clipPath>`, `<mask>`, `<pattern>` and `<marker>`, `<tspan>`s, a `<use>` of
-/// a `<symbol>`, unused gradients, a fill set on a group without shapes,
-/// `<image>`, `transparent`, `currentColor` without a `color`, unknown color
-/// names (`rebeccapurple` among them), a `url()` to nothing without a
-/// fallback. Properties come from the `style` attribute, then the attribute,
-/// then the `<style>` sheet (`StyleSheet`): actool takes a `fill="#fff"` over
-/// a class rule that says black, even an `!important` one.
+/// What counts (`Walk.colors`): the fill, black unless set, and the stroke in
+/// force for every shape, `<text>` included, in the tree CoreSVG builds of
+/// `<svg>`, `<g>` and `<symbol>` elements. A `<use>` gives way to the element it
+/// names, a `<symbol>` too, and paints set around the use no longer count
+/// there. Of a gradient every stop counts, also those from its `href`. Not
+/// counted: the content of `<defs>`, `<a>`, `<switch>`, `<clipPath>`, `<mask>`,
+/// `<pattern>` and `<marker>`, `<tspan>`s, `<image>`s, `currentColor` and what
+/// CoreSVG can't read as a color: `transparent`, `rebeccapurple`, `#ffffff00`
+/// or a `url()` to nothing. Properties come from the `style` attribute, then
+/// the attribute, then the `<style>` sheet (`StyleSheet`): actool takes a
+/// `fill="#fff"` over a class rule that says black, even an `!important` one.
 enum SVGPaints {
     typealias Color = IconComposerCompiler.IconColor
 
     struct Layer {
         var light: Bool
         var raster: Data
-        var darkMask: Data?
+        var size = SIMD2<Float>(1024, 1024)
         var tinted: Data?
         var drawing: Drawing?
+        /// What the layer covers, for its glass and for a fill (`State.shaped`).
+        var shape: Drawing?
+        /// The same for librsvg, if there is no drawing.
+        var mask: Data?
+        var isTooDeep = false
     }
+
+    /// Every walk over the tree recurses. librsvg draws no deeper trees either.
+    static let maximumDepth = 256
+    /// Every use can double the document.
+    private static let maximumCount = 100_000
 
     static func isLight(_ data: Data) -> Bool { layer(data).light }
 
@@ -44,32 +53,24 @@ enum SVGPaints {
         let parser = XMLParser(data: data)
         parser.delegate = tree
         // FoundationXML can return true after reporting a well-formedness error.
-        guard parser.parse(), parser.parserError == nil, let root = tree.root else {
-            return Layer(light: false, raster: data)
+        guard parser.parse(), parser.parserError == nil, !tree.isTooDeep, let root = tree.root else {
+            return Layer(light: false, raster: data, isTooDeep: tree.isTooDeep)
         }
-        var ids: [String: Node] = [:]
-        var css = ""
-        func index(_ node: Node) {
-            if let id = node.attributes["id"], ids[id] == nil { ids[id] = node }
-            if node.name == "style" { css += node.text + "\n" }
-            node.children.forEach(index)
-        }
-        index(root)
-        let walk = Walk(ids: ids, sheet: StyleSheet(css))
+        let walk = Walk(root)
         let light = walk.colors(root).allSatisfy { IconComposerCompiler.isLight(.solid($0)) }
-        let drawing = drawing(root, walk: walk)
+        let shape = drawing(root, walk: walk, isShape: true)
+        let drawing = shape == nil ? nil : drawing(root, walk: walk)
         var changes = false
         for symbol in root.children where symbol.name == "symbol" {
             // A top-level symbol draws in place even without a use.
             symbol.qualifiedName = "g"
             changes = true
         }
-        var needsMask = false, needsTint = false
+        var needsTint = false
         func prepare(_ node: Node) {
-            let paint = walk.properties(node)
-            node.overrides = walk.overrides(node, paint: paint, hasCSS: !css.isEmpty)
+            let paint = walk.attributes(node)
+            node.overrides = walk.overrides(node, paint: paint, hasCSS: !walk.sheet.isEmpty)
             if !node.overrides.isEmpty { changes = true }
-            if light && node.replaceFill { needsMask = true }
             if node.name == "stop", let value = paint["stop-color"], let c = stopColor(value) {
                 node.stop = c
                 if c.x != c.y || c.y != c.z {
@@ -83,31 +84,49 @@ enum SVGPaints {
             if node.name.hasSuffix("Gradient"), walk.premultiply(node) { changes = true }
         }
         prepare(root)
-        return Layer(light: light, raster: changes ? root.svg() : data,
-                     darkMask: needsMask ? root.svg(mask: true) : nil,
-                     tinted: needsTint ? root.svg(tinted: true) : nil, drawing: drawing)
+        var mask: Data?
+        if drawing == nil {
+            State.shape(root, walk)
+            mask = root.svg(mask: true)
+        }
+        return Layer(light: light, raster: changes ? root.svg() : data, size: canvas(root),
+                     tinted: needsTint ? root.svg(tinted: true) : nil, drawing: drawing,
+                     shape: drawing == nil ? nil : shape, mask: mask)
     }
 
     /// Preserve vector paint and coverage until the layer has been composited.
     /// Flattening to 8-bit straight RGBA here would quantize opacity twice.
     struct Drawing {
         let viewBox: SIMD4<Float>
-        let elements: [Element]
+        var elements: [Element]
         var includesReference = false
+        /// Everything is white and stands for another paint.
+        var isShape = false
+        /// The only shape there is becomes a mask for the paint (`settled`).
+        var isCut = false
 
         enum Element {
             case shape(Shape)
             case group([Element], opacity: Float)
-            case masked([Element], mask: [Element], alpha: Bool)
+            /// Like any clip, a mask applies to each of the elements on its own.
+            case masked([Element], mask: IconMask)
         }
 
         struct Shape {
-            let frame: SIMD4<Float>
+            var frame: SIMD4<Float>
             let ellipse: Bool
-            let paint: Paint?
+            var paint: Paint?
             var strokeWidth: Float = 0
             var path: IconPath?
             var stroke: IconStroke?
+            var exact: Exact?
+        }
+
+        /// Where a box, a circle or an ellipse is, as CoreGraphics keeps it:
+        /// a path by its points, anything else as a square and a transform.
+        struct Exact {
+            let low, size: SIMD2<Double>
+            var isPath = false
         }
 
         enum Paint {
@@ -124,6 +143,7 @@ enum SVGPaints {
         }
 
         struct Bitmap {
+            let frame: SIMD4<Float>
             let width, height: Int
             let pixels: [IconComposerCompiler.Pixel]
             let opacity: Float
@@ -143,329 +163,555 @@ enum SVGPaints {
         }
     }
 
-    private static func drawing(_ root: Node, walk: Walk) -> Drawing? {
-        func length(_ raw: String?) -> Float? {
-            guard var raw else { return nil }
-            if raw.hasSuffix("px") { raw.removeLast(2) }
-            guard let n = Float(raw), n.isFinite else { return nil }
-            return n
+    /// The number a text starts with, as strtod reads it, and what follows.
+    private static func scan(_ text: Substring) -> (digits: Substring, rest: Substring)? {
+        var rest = text
+        func take(_ set: String) -> Bool {
+            guard let c = rest.first, set.contains(c) else { return false }
+            rest.removeFirst()
+            return true
         }
+        func digits() -> Bool {
+            let start = rest.startIndex
+            rest = rest.drop { ("0"..."9").contains($0) }
+            return rest.startIndex != start
+        }
+        _ = take("+-")
+        let whole = digits(), fraction = take(".") && digits()
+        guard whole || fraction else { return nil }
+        let mantissa = rest
+        if take("eE") {
+            _ = take("+-")
+            if !digits() { rest = mantissa }
+        }
+        return (text[..<rest.startIndex], rest)
+    }
+
+    /// An attribute's number. CoreSVG ignores what follows, units and percent
+    /// signs included: 20em is 20.
+    private static func double(_ text: String?) -> Double? {
+        guard let text = text?.drop(while: { $0 == "," || $0.isWhitespace }), let digits = scan(text)?.digits,
+              let value = Double(digits) else { return nil }
+        let limit = Double(Float.greatestFiniteMagnitude)
+        return min(max(value, -limit), limit)
+    }
+
+    private static func number(_ text: String?) -> Float? { double(text).map { Float($0) } }
+
+    /// The size CoreSVG gives a document: the root's own, or else the view box's.
+    private static func canvas(_ root: Node) -> SIMD2<Float> {
+        if let w = number(root.attributes["width"]), let h = number(root.attributes["height"]), w >= 1, h >= 1 {
+            return SIMD2(w, h)
+        }
+        let box = root.attributes["viewBox"]?.split { $0 == "," || $0.isWhitespace }.map { number(String($0)) ?? 0 } ?? []
+        return box.count == 4 && box[2] > 0 && box[3] > 0 ? SIMD2(box[2], box[3]) : SIMD2(1024, 1024)
+    }
+
+    /// The box a closed path draws. CoreGraphics recognizes one by its corners.
+    private static func closedBox(_ points: [SIMD2<Float>]) -> SIMD4<Float>? {
+        guard points.count == 4 || (points.count == 5 && points[4] == points[0]) else { return nil }
+        let (a, b, c, d) = (points[0], points[1], points[2], points[3])
+        guard (a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y) || (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x),
+              points.allSatisfy({ max(-$0.min(), $0.max()) <= IconStroke.reach }) else { return nil }
+        let low = pointwiseMin(a, c), size = pointwiseMax(a, c) - low
+        return size.min() > 0 ? SIMD4(low.x, low.y, size.x, size.y) : nil
+    }
+
+    /// What a node passes on to its children in CoreSVG. A value it can't
+    /// read leaves the parent's in place.
+    private struct State {
+        enum Paint {
+            case none, solid(SIMD4<Float>), server(Node)
+
+            var isNone: Bool { if case .none = self { true } else { false } }
+        }
+
+        var fill = Paint.solid(SIMD4(0, 0, 0, 1))
+        var stroke = Paint.none
+        /// A solid paint keeps the opacity in force where it was set. A
+        /// gradient takes the product of all of them down to the shape.
+        var fillAlpha: Float = 1, strokeAlpha: Float = 1
+        var fillOpacity: Float = 1, strokeOpacity: Float = 1
+        /// CoreSVG draws a translucent element with the product of all the
+        /// opacities down to it, in the layers its ancestors have opened with
+        /// theirs: 0.5 in 0.5 ends up at 0.125.
+        var opacity: Float = 1
+        /// The closest values set.
+        private var lastOpacity: Float = 1, lastStrokeOpacity: Float = 1
+        /// Whether the closest fill attribute names a color, not where to get
+        /// one, and can be read.
+        var hasFillColor = true
+        private var color = SIMD4<Float>(0, 0, 0, 1)
+        private var values: [String: String] = [:]
+
+        private static let keywords: [String: Set<String>] = [
+            "fill-rule": ["nonzero", "evenodd"], "stroke-linecap": ["butt", "round", "square"],
+            "stroke-linejoin": ["miter", "round", "bevel"],
+        ]
+        private static let numbers = ["stroke-width", "stroke-dasharray", "stroke-miterlimit", "font-size",
+                                      "font-weight", "letter-spacing"]
+
+        subscript(_ key: String) -> String? { values[key] }
+        func number(_ key: String, default value: Float) -> Float { SVGPaints.number(values[key]) ?? value }
+        var isDashed: Bool {
+            values["stroke-dasharray"]?.split { $0 == "," || $0.isWhitespace }
+                .contains { SVGPaints.number(String($0)) ?? 0 != 0 } ?? false
+        }
+
+        func entering(_ attributes: [String: String], _ walk: Walk) -> State {
+            var own = self
+            if let a = SVGPaints.number(attributes["fill-opacity"]) { own.fillOpacity *= GlassRender.sat(a) }
+            if let a = SVGPaints.number(attributes["stroke-opacity"]) {
+                own.strokeOpacity *= GlassRender.sat(a)
+                own.lastStrokeOpacity = a
+            }
+            if let a = SVGPaints.number(attributes["opacity"]) {
+                own.opacity *= GlassRender.sat(a)
+                own.lastOpacity = a
+            }
+            if let color = attributes["color"].flatMap(SVGPaints.drawnColor) { own.color = color }
+            func paint(_ key: String, _ opacity: Float) -> (Paint, Float)? {
+                guard let text = attributes[key] else { return nil }
+                if text == "none" { return (.none, opacity) }
+                if text == "currentColor" {
+                    // A color on the same element is taken as it is, without
+                    // the opacity. One that can't be read is black.
+                    guard let value = attributes["color"] else { return (.solid(own.color), opacity) }
+                    return (.solid(SVGPaints.drawnColor(value) ?? SIMD4(0, 0, 0, 1)), 1)
+                }
+                if let server = walk.server(text) { return (.server(server), opacity) }
+                return SVGPaints.drawnColor(text).map { (.solid($0), opacity) }
+            }
+            if let paint = paint("fill", own.fillOpacity) { (own.fill, own.fillAlpha) = paint }
+            if let fill = attributes["fill"] { own.hasFillColor = SVGPaints.drawnColor(fill) != nil }
+            if let paint = paint("stroke", own.strokeOpacity) { (own.stroke, own.strokeAlpha) = paint }
+            for (key, names) in Self.keywords {
+                if let value = attributes[key], names.contains(value) { own.values[key] = value }
+            }
+            for key in Self.numbers where SVGPaints.number(attributes[key]) != nil { own.values[key] = attributes[key] }
+            for key in ["font-family", "text-anchor"] {
+                if let value = attributes[key] { own.values[key] = value }
+            }
+            return own
+        }
+
+        /// IconRendering takes what a layer covers from a copy of the document.
+        /// Its root has no attributes. Every shape is filled with white, painted
+        /// or not, and a stroke is white wherever there is one. Opacities are 1,
+        /// but a group or a stroke at 0 stays that way. CoreSVG multiplies the
+        /// opacities of a fill and a stroke down to the shape, so that those set
+        /// on a group still count. Images and nested documents don't change.
+        func shaped(_ node: Node, _ attributes: [String: String], _ walk: Walk) -> [String: String] {
+            guard node.parent != nil else { return [:] }
+            var result = attributes
+            let own = entering(attributes, walk)
+            if ["g", "symbol"].contains(node.name) {
+                if own.lastOpacity > 0 { result["opacity"] = "1" }
+            } else if shapes.contains(node.name) {
+                result.merge(["opacity": "1", "fill": "white", "fill-opacity": "1"]) { $1 }
+                if !own.stroke.isNone { result["stroke"] = "white" }
+                if own.lastStrokeOpacity > 0 { result["stroke-opacity"] = "1" }
+            }
+            return result
+        }
+
+        /// The copy as styles. librsvg doesn't multiply the opacities.
+        static func shape(_ node: Node, _ walk: Walk, in parent: State = State()) {
+            guard !["mask", "clipPath", "pattern"].contains(node.name) else { return }
+            let attributes = parent.shaped(node, walk.attributes(node), walk)
+            let own = parent.entering(attributes, walk)
+            if shapes.contains(node.name) {
+                node.shape = ";fill:white !important;fill-opacity:\(own.fillAlpha) !important;opacity:1 !important"
+                    + ";stroke:\(own.stroke.isNone ? "none" : "white") !important;stroke-opacity:\(own.strokeAlpha) !important"
+            } else if ["g", "symbol", "use"].contains(node.name), own.lastOpacity > 0 {
+                node.shape = ";opacity:1 !important"
+            }
+            node.children.forEach { shape($0, walk, in: own) }
+        }
+    }
+
+    /// The document as vectors, or nil for librsvg to draw it. CoreSVG's list
+    /// of names decides which is which: what it knows and this doesn't goes to
+    /// librsvg (transforms, filters, dashes, the even-odd rule). What it
+    /// doesn't know has no effect in actool either, e.g. markers, paint-order
+    /// and mix-blend-mode.
+    private static func drawing(_ root: Node, walk: Walk, isShape: Bool = false) -> Drawing? {
         let view: SIMD4<Float>
         if let box = root.attributes["viewBox"] {
-            let values = box.split { $0 == "," || $0.isWhitespace }.compactMap { length(String($0)) }
-            guard values.count == 4 else { return nil }
+            let values = box.split { $0 == "," || $0.isWhitespace }.map { Float($0) ?? .nan }
+            guard values.count == 4, values.allSatisfy(\.isFinite) else { return nil }
             view = SIMD4(values[0], values[1], values[2], values[3])
         } else {
-            guard let w = length(root.attributes["width"]), let h = length(root.attributes["height"]) else { return nil }
+            guard let w = number(root.attributes["width"]), let h = number(root.attributes["height"]) else { return nil }
             view = SIMD4(0, 0, w, h)
         }
-        guard view.z > 0, view.w > 0, root.attributes["preserveAspectRatio"] == nil else { return nil }
+        let fits = ["xMidYMid", "xMidYMid meet"]
+        guard view.z > 0, view.w > 0, fits.contains(root.attributes["preserveAspectRatio"] ?? "xMidYMid") else { return nil }
         func fraction(_ raw: String) -> Float? {
-            if raw.hasSuffix("%") { return length(String(raw.dropLast())).map { $0 / 100 } }
-            return length(raw)
+            raw.hasSuffix("%") ? number(raw).map { $0 / 100 } : number(raw)
         }
-        func gradient(_ node: Node, frame: SIMD4<Float>) -> Drawing.Gradient? {
-            var attributes: [String: String] = [:]
+        func gradient(_ node: Node, frame: SIMD4<Float>, alpha: Float) -> Drawing.Paint? {
+            let (attributes, children) = walk.gradient(node)
             var stops = [Drawing.Stop]()
-            var seen = Set<ObjectIdentifier>()
-            var next: Node? = node
-            while let g = next, seen.insert(ObjectIdentifier(g)).inserted {
-                guard g.name == node.name, ["linearGradient", "radialGradient"].contains(g.name) else { return nil }
-                attributes.merge(g.attributes) { first, _ in first }
-                if stops.isEmpty {
-                    for child in g.children where child.name == "stop" {
-                        let style = walk.properties(child)
-                        guard let t = fraction(child.attributes["offset"] ?? "0"),
-                              let a = fraction(style["stop-opacity"] ?? child.attributes["stop-opacity"] ?? "1"),
-                              let rgb = linearStop(style["stop-color"] ?? "black") else { return nil }
-                        let offset = max(stops.last?.offset ?? 0, min(t, 1))
-                        stops.append(.init(offset: offset, linear: rgb, alpha: GlassRender.sat(a)))
-                    }
-                }
-                next = walk.reference(g.attributes["href"] ?? g.attributes["xlink:href"])
+            var last: Float = 0
+            for child in children {
+                let style = walk.attributes(child)
+                // A stop at 0 after another moves to that one's place.
+                let own = fraction(style["offset"] ?? "0") ?? 0, offset = own == 0 ? last : own
+                last = offset
+                // CoreGraphics makes no gradient of a stop outside.
+                guard (0...1).contains(offset) else { return .solid(.zero) }
+                let color = linearStop(style["stop-color"] ?? "black") ?? .zero
+                stops.insert(.init(offset: offset, linear: color, alpha: GlassRender.sat(number(style["stop-opacity"]) ?? 1) * alpha),
+                             at: 1 + (stops.lastIndex { $0.offset <= offset } ?? -1))
             }
-            guard !stops.isEmpty, attributes["gradientTransform"] == nil,
-                  (attributes["spreadMethod"] ?? "pad") == "pad" else { return nil }
-            let user = attributes["gradientUnits"] == "userSpaceOnUse"
-            func coordinate(_ key: String, _ axis: Int, _ fallback: String) -> Float? {
-                let raw = attributes[key] ?? fallback
-                guard let v = fraction(raw) else { return nil }
-                if user && !raw.hasSuffix("%") { return v }
-                let box = user ? view : frame
-                return box[axis] + v * box[axis + 2]
+            guard attributes["gradientTransform"] == nil else { return nil }
+            guard !stops.isEmpty else { return .solid(.zero) }
+            // In user space, 100% is one unit. The spread method has no effect.
+            let user = attributes["gradientUnits"]?.hasPrefix("u") ?? false
+            let origin = user ? .zero : SIMD2(frame.x, frame.y), units = user ? .one : SIMD2(frame.z, frame.w)
+            func point(_ x: String, _ y: String, _ fallback: SIMD2<Float>) -> SIMD2<Float> {
+                let p = SIMD2(attributes[x].flatMap(fraction) ?? fallback.x, attributes[y].flatMap(fraction) ?? fallback.y)
+                return origin + p * units
             }
             if node.name == "radialGradient" {
-                guard attributes["fx"] == nil, attributes["fy"] == nil, attributes["fr"] == nil,
-                      let cx = coordinate("cx", 0, "50%"), let cy = coordinate("cy", 1, "50%"),
-                      let r = fraction(attributes["r"] ?? "50%"), r > 0 else { return nil }
-                let center = SIMD2(cx, cy)
-                let radii: SIMD2<Float>
-                if user {
-                    let diagonal = sqrtf((view.z * view.z + view.w * view.w) * 0.5)
-                    let relative = attributes["r"]?.hasSuffix("%") ?? true
-                    radii = .init(repeating: relative ? diagonal * r : r)
-                } else {
-                    radii = SIMD2(frame.z, frame.w) * r
-                }
-                return Drawing.Gradient(start: center, end: center + radii, stops: stops, radial: true)
+                guard attributes["fx"] == nil, attributes["fy"] == nil, attributes["fr"] == nil else { return nil }
+                let center = point("cx", "cy", .init(repeating: 0.5))
+                let radius = max(0, attributes["r"].flatMap(fraction) ?? 0.5)
+                return .gradient(.init(start: center, end: center + units * radius, stops: stops, radial: true))
             }
-            guard let x1 = coordinate("x1", 0, "0"), let y1 = coordinate("y1", 1, "0"),
-                  let x2 = coordinate("x2", 0, "100%"), let y2 = coordinate("y2", 1, "0") else { return nil }
-            return Drawing.Gradient(start: SIMD2(x1, y1), end: SIMD2(x2, y2), stops: stops,
-                                    units: user ? .one : SIMD2(frame.z, frame.w))
+            return .gradient(.init(start: point("x1", "y1", .zero), end: point("x2", "y2", SIMD2(1, 0)), stops: stops, units: units))
+        }
+        /// CoreSVG's box of an element. Strokes don't count, but every point of
+        /// a path does, and what isn't painted. Anything that isn't a shape, a
+        /// title for one, takes up no space at the origin.
+        func box(_ node: Node, _ overrides: [String: String] = [:]) -> SIMD4<Double> {
+            let attributes = walk.attributes(node, overrides)
+            func value(_ key: String) -> Double { double(attributes[key]) ?? 0 }
+            switch node.name {
+            case "use":
+                return walk.resolve(node, overrides).map { box($0.target, $0.changes) } ?? .zero
+            case "svg", "g", "symbol":
+                return node.children.filter { !definitions.contains($0.name) }.reduce(.zero) { union, child in
+                    let next = box(child)
+                    // A box without an area gives way to the next one.
+                    guard union.z > 0, union.w > 0 else { return next }
+                    let low = pointwiseMin(union.lowHalf, next.lowHalf)
+                    let high = pointwiseMax(union.lowHalf + union.highHalf, next.lowHalf + next.highHalf)
+                    return SIMD4(lowHalf: low, highHalf: high - low)
+                }
+            case "rect", "image":
+                return SIMD4(value("x"), value("y"), value("width"), value("height"))
+            case "circle", "ellipse":
+                let r = node.name == "circle" ? SIMD2(value("r"), value("r")) : SIMD2(value("rx"), value("ry"))
+                return SIMD4(lowHalf: SIMD2(value("cx"), value("cy")) - r, highHalf: r * 2)
+            case "line":
+                let a = SIMD2(value("x1"), value("y1")), b = SIMD2(value("x2"), value("y2")), low = pointwiseMin(a, b)
+                return SIMD4(lowHalf: low, highHalf: pointwiseMax(a, b) - low)
+            case "path", "polygon", "polyline":
+                let isPath = node.name == "path"
+                guard let text = attributes[isPath ? "d" : "points"],
+                      let box = IconPath.parse(text, commands: isPath)?.box else { return .zero }
+                // The largest point of a polygon is never below zero.
+                let high = pointwiseMax(box.lowHalf + box.highHalf, isPath ? -.init(repeating: .infinity) : .zero)
+                return SIMD4(lowHalf: box.lowHalf, highHalf: high - box.lowHalf)
+            default: return .zero
+            }
+        }
+        // The region of a mask defaults to the box of its element plus 10% on
+        // each side.
+        func masked(_ source: [Drawing.Element], by mask: Node, box: SIMD4<Double>,
+                    content: [Drawing.Element]) -> [Drawing.Element]? {
+            func value(_ key: String, _ fallback: Double) -> Double {
+                guard let raw = mask.attributes[key], let v = double(raw) else { return fallback }
+                return v / (raw.hasSuffix("%") ? 100 : 1)
+            }
+            var region = SIMD4(value("x", -0.1), value("y", -0.1), value("width", 1.2), value("height", 1.2))
+            if mask.attributes["maskUnits"] != "userSpaceOnUse" {
+                region = SIMD4(lowHalf: box.lowHalf + region.lowHalf * box.highHalf, highHalf: region.highHalf * box.highHalf)
+            }
+            // Without a region there is no mask.
+            guard region.z > 0, region.w > 0 else { return source }
+            let unit = mask.attributes["maskContentUnits"] == "objectBoundingBox" ? SIMD4<Float>(box) : nil
+            return IconMask(content, region: region, unit: unit).map { [.masked(source, mask: $0)] }
+        }
+        func enter(_ node: Node, _ attributes: [String: String], from parent: State) -> State {
+            var state = parent.entering(attributes, walk)
+            // The defaults are attributes of the root.
+            if node === root && attributes["fill"] == nil { state.fillAlpha = state.fillOpacity }
+            return state
+        }
+        /// A definition takes over from the elements around it in the document,
+        /// not from where it is used, with the layers they open. A <defs> isn't
+        /// one of them, and in the copy for a shape there are none.
+        func context(_ node: Node) -> (state: State, layers: Float)? {
+            var parent = isShape ? nil : node.parent
+            while parent?.name == "defs" { parent = parent?.parent }
+            let attributes = walk.attributes(node)
+            guard attributes["mask"] == nil, attributes["clip-path"] == nil,
+                  let outer = parent.map(context) ?? (State(), 1) else { return nil }
+            let state = enter(node, attributes, from: outer.state)
+            return (state, outer.layers * (number(attributes["opacity"]) ?? 1 < 1 ? state.opacity : 1))
         }
         var elements = [Drawing.Element]()
         var includesReference = false
         var references = Set<ObjectIdentifier>()
-        func visit(_ node: Node, parent: Walk.Inherited, fillOpacity: Float, into output: inout [Drawing.Element],
+        var depth = 0, visited = 0, texts = 0
+        var isCopy = isShape
+        /// The size of a unit in pixels, of which a mask has a bitmap of its own.
+        let size = canvas(root)
+        var scale = min(size.x / view.z, size.y / view.w)
+        func visit(_ node: Node, parent: State, overrides: [String: String] = [:], into output: inout [Drawing.Element],
                    insideMask: Bool = false) -> Bool {
-            let attributes = node.attributes
-            let style = walk.properties(node)
-            let own = walk.inherit(node, parent)
-            func value(_ key: String) -> String? { style[key] ?? attributes[key] }
-            for key in ["transform", "filter", "mix-blend-mode"] where value(key) != nil {
-                return false
+            // Each group with an opacity or a mask holds a canvas of its own,
+            // and a chain of uses can double the document at every step.
+            depth += 1
+            visited += 1
+            defer { depth -= 1 }
+            guard depth <= 64, visited <= SVGPaints.maximumCount else { return false }
+            if node.name == "use" {
+                guard let (target, changes) = walk.resolve(node, overrides) else { return true }
+                if target.name == "svg" {
+                    includesReference = true
+                    return true
+                }
+                guard references.insert(ObjectIdentifier(node)).inserted else { return false }
+                defer { references.remove(ObjectIdentifier(node)) }
+                return visit(target, parent: parent, overrides: changes, into: &output, insideMask: insideMask)
             }
-            if !insideMask, let mask = value("mask"), mask != "none" {
-                guard let target = walk.reference(mask), target.name == "mask",
-                      (target.attributes["maskContentUnits"] ?? "userSpaceOnUse") == "userSpaceOnUse",
-                      ["x", "y", "width", "height", "transform"].allSatisfy({ target.attributes[$0] == nil }),
-                      references.insert(ObjectIdentifier(target)).inserted else { return false }
+            var attributes = walk.attributes(node, overrides)
+            func value(_ key: String) -> Float? { number(attributes[key]) }
+            func exact(_ key: String) -> Double { double(attributes[key]) ?? 0 }
+            if isCopy { attributes = parent.shaped(node, attributes, walk) }
+            let own = enter(node, attributes, from: parent)
+            guard attributes["transform"] ?? "" == "" else { return false }
+            // CoreSVG filters shapes, not groups.
+            if let filter = walk.reference(attributes["filter"]), !filter.children.isEmpty,
+               !["g", "symbol"].contains(node.name) { return false }
+            if !insideMask, node.name != "text", let target = walk.reference(attributes["mask"]) {
+                guard target.name == "mask", let around = context(target), references.insert(ObjectIdentifier(target)).inserted else { return false }
                 defer { references.remove(ObjectIdentifier(target)) }
-                let inherited = walk.inherit(target, .init())
-                var source = [Drawing.Element](), matte = [Drawing.Element]()
-                guard visit(node, parent: parent, fillOpacity: fillOpacity, into: &source, insideMask: true),
-                      target.children.allSatisfy({ visit($0, parent: inherited, fillOpacity: 1, into: &matte) })
+                var source = [Drawing.Element](), content = [Drawing.Element]()
+                let before = texts, outside = scale
+                guard visit(node, parent: parent, overrides: overrides, into: &source, insideMask: true), texts == before
                 else { return false }
-                let alpha = (walk.properties(target)["mask-type"] ?? target.attributes["mask-type"]) == "alpha"
-                output.append(.masked(source, mask: matte, alpha: alpha))
+                scale = 1
+                isCopy = false
+                defer { (scale, isCopy) = (outside, isShape) }
+                guard target.children.allSatisfy({ visit($0, parent: around.state, into: &content) }) else { return false }
+                if around.layers < 1 { content = [.group(content, opacity: around.layers)] }
+                guard let result = masked(source, by: target, box: box(node, overrides), content: content) else { return false }
+                output += result
                 return true
             }
-            if value("clip-path") != nil && node.name != "rect" { return false }
+            let clip = walk.reference(attributes["clip-path"])
+            if clip != nil && node.name != "rect" { return false }
+            let opacity = value("opacity") ?? 1 < 1 ? own.opacity : 1
             switch node.name {
-            case "defs", "style", "title", "desc", "metadata", "linearGradient", "radialGradient",
-                 "pattern", "mask", "clipPath", "marker", "a", "switch":
-                return true
-            case "svg", "g", "use", "symbol":
-                guard let opacity = fraction(value("opacity") ?? "1") else { return false }
-                var inherited = fillOpacity
-                if let raw = value("fill-opacity") {
-                    guard let alpha = fraction(raw) else { return false }
-                    inherited = GlassRender.sat(alpha)
-                }
-                let children: [Node]
-                if node.name == "use" {
-                    guard let target = walk.reference(attributes["href"] ?? attributes["xlink:href"]),
-                          length(value("x") ?? "0") == 0, length(value("y") ?? "0") == 0 else { return false }
-                    if target.name == "svg" {
-                        includesReference = true
-                        return true
-                    }
-                    guard references.insert(ObjectIdentifier(node)).inserted else { return false }
-                    children = [target]
-                } else {
-                    children = node.children
-                }
-                defer { if node.name == "use" { references.remove(ObjectIdentifier(node)) } }
-                let viewport = node !== root && node.name == "svg"
-                if !viewport && opacity >= 1 {
-                    return children.allSatisfy { visit($0, parent: own, fillOpacity: inherited, into: &output) }
-                }
+            case "svg", "g", "symbol":
                 var group = [Drawing.Element]()
-                guard children.allSatisfy({ visit($0, parent: own, fillOpacity: inherited, into: &group) }) else { return false }
-                if viewport {
-                    guard value("viewBox") == nil, length(value("x") ?? "0") == 0, length(value("y") ?? "0") == 0,
-                          let width = length(value("width")), let height = length(value("height")) else { return false }
+                guard node.children.allSatisfy({ visit($0, parent: own, into: &group) }) else { return false }
+                if node !== root && node.name == "svg" {
+                    guard attributes["viewBox"] == nil, value("x") ?? 0 == 0, value("y") ?? 0 == 0 else { return false }
+                    let width = value("width") ?? 0, height = value("height") ?? 0
+                    guard width >= 1, height >= 1 else { return true }
                     for child in group {
                         guard case .shape(let shape) = child else { return false }
                         let r = shape.frame, d = shape.strokeWidth / 2
                         guard r.x >= d, r.y >= d, r.x + r.z + d <= width, r.y + r.w + d <= height else { return false }
                     }
-                    if opacity >= 1 {
-                        output.append(contentsOf: group)
-                        return true
-                    }
                 }
-                if !group.isEmpty { output.append(.group(group, opacity: max(0, opacity))) }
+                if opacity == 1 { output += group } else if !group.isEmpty { output.append(.group(group, opacity: opacity)) }
                 return true
             case "image":
                 guard let link = attributes["href"] ?? attributes["xlink:href"],
-                      link.hasPrefix("data:image/png;base64,"),
-                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
-                      let w = length(value("width")), let h = length(value("height")),
-                      let opacity = fraction(value("opacity") ?? "1"),
+                      link.hasPrefix("data:image/png;base64,"), let w = value("width"), let h = value("height"),
                       let png = Data(base64Encoded: String(link.dropFirst("data:image/png;base64,".count))),
                       let image = try? IconComposerCompiler.decodePNG(png) else { return false }
                 guard w > 0, h > 0 else { return true }
-                let fit = value("preserveAspectRatio") ?? "xMidYMid meet"
-                guard ["xMidYMid", "xMidYMid meet", "none"].contains(fit) else { return false }
+                let fit = attributes["preserveAspectRatio"] ?? "xMidYMid"
+                guard fits.contains(fit) || fit == "none" else { return false }
                 let scale = min(w / Float(image.width), h / Float(image.height))
                 let dw = fit == "none" ? w : scale * Float(image.width)
                 let dh = fit == "none" ? h : scale * Float(image.height)
-                let r = SIMD4(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
-                let texture = Drawing.Bitmap(width: image.width, height: image.height, pixels: image.pixels,
-                                             opacity: GlassRender.sat(opacity))
+                let r = SIMD4((value("x") ?? 0) + (w - dw) / 2, (value("y") ?? 0) + (h - dh) / 2, dw, dh)
+                let texture = Drawing.Bitmap(frame: r, width: image.width, height: image.height, pixels: image.pixels, opacity: opacity)
                 output.append(.shape(.init(frame: r, ellipse: false, paint: .bitmap(texture))))
                 return true
             case "rect", "circle", "ellipse", "line", "text", "polygon", "polyline", "path": break
-            default: return false
+            default: return true // definitions and elements without a meaning in CoreSVG
             }
-            let frame: SIMD4<Float>
+            let width = own.number("stroke-width", default: 1), limit = own.number("stroke-miterlimit", default: 4)
+            // CoreSVG computes with four times the width in single precision.
+            let isStroked = !own.stroke.isNone && width != 0 && (width * 4).isFinite
+            guard !isStroked || (width > 0 && !own.isDashed) else { return false }
+            let join = own["stroke-linejoin"].flatMap(IconStroke.Join.init) ?? .miter
+            let cap = own["stroke-linecap"].flatMap(IconStroke.Cap.init) ?? .butt
+            func line(_ points: [SIMD2<Float>], closed: Bool) -> IconStroke? {
+                IconStroke(points: points, width: width, closed: closed, miterLimit: limit, join: join, cap: cap)
+            }
+            var frame: SIMD4<Float>
+            var place: Drawing.Exact?
             var path: IconPath?
             var stroke: IconStroke?
-            if node.name == "text" {
-                guard own.stroke == "none", value("text-anchor") == nil, value("dx") == nil, value("dy") == nil,
-                      value("font-weight") == nil, value("font-style") == nil,
-                      ["serif", "Times New Roman", "Times"].contains(value("font-family") ?? "serif"),
-                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
-                      let size = length(value("font-size") ?? "16"),
-                      node.children.allSatisfy({ $0.name == "tspan" && $0.children.isEmpty &&
-                          $0.attributes.keys.allSatisfy { $0 == "fill" || $0 == "stroke" } }) else { return false }
-                let string = node.text + node.children.map { $0.text + $0.tail }.joined()
-                guard let outline = IconText.outline(string, origin: SIMD2(x, y), size: size, family: value("font-family") ?? "serif"),
+            var hasArea = true, isBox = false
+            /// What a gradient for the fill spans, if not the frame.
+            var span: SIMD4<Float>?
+            switch node.name {
+            case "text":
+                texts += 1
+                let family = (own["font-family"] ?? "serif").prefix { $0 != "," }
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " '\"")).lowercased()
+                let string = node.content.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.isNewline }
+                guard !string.isEmpty else { return true }
+                let size = own.number("font-size", default: 16)
+                guard own.stroke.isNone, !["middle", "end"].contains(own["text-anchor"]), !string.contains("\t"),
+                      own.number("font-weight", default: 400) == 400, own.number("letter-spacing", default: 0) == 0,
+                      ["serif", "times", "times new roman"].contains(family),
+                      let outline = IconText.outline(string, origin: SIMD2(value("x") ?? 0, value("y") ?? 0), size: size,
+                                                     newRoman: family == "times new roman"),
                       let r = outline.frame else { return false }
-                path = outline
-                // Include one sampling pixel plus the maximum growth of the
-                // glyph on each axis. These bounds drive the glass gradient.
-                let dilation = min(0.3, size * 0.0158)
-                let xInset = 1 + dilation, yInset = 1 + 2 * dilation
-                frame = SIMD4(r.x - xInset, r.y - yInset, r.z + 2 * xInset, r.w + 2 * yInset)
-            } else if ["line", "polygon", "polyline", "path"].contains(node.name) {
-                guard (value("fill-rule") ?? "nonzero") == "nonzero" else { return false }
+                if own.hasFillColor {
+                    path = outline
+                    frame = r
+                } else {
+                    // CoreText only gets text with a color of its own. The rest
+                    // is drawn as a path, with what was in force before.
+                    path = outline.unscaled
+                    span = path?.box
+                    frame = path?.fillFrame ?? r
+                }
+            case "line", "polygon", "polyline", "path":
                 let points: [SIMD2<Float>]?
-                var closed = node.name == "polygon"
+                var closed = node.name == "polygon", area = SIMD4<Double>.zero
                 if node.name == "line" {
-                    guard let x = length(value("x1") ?? "0"), let y = length(value("y1") ?? "0"),
-                          let u = length(value("x2") ?? "0"), let v = length(value("y2") ?? "0") else { return false }
-                    points = [.init(x, y), .init(u, v)]
+                    points = [.init(value("x1") ?? 0, value("y1") ?? 0), .init(value("x2") ?? 0, value("y2") ?? 0)]
                 } else {
                     let isPath = node.name == "path"
-                    guard let raw = value(isPath ? "d" : "points"),
-                          let parsed = IconPath.parse(raw, commands: isPath) else { return false }
+                    guard let raw = attributes[isPath ? "d" : "points"],
+                          let parsed = IconPath.parse(raw, commands: isPath), own["fill-rule"] != "evenodd" else { return false }
                     points = parsed.points
+                    area = parsed.box
+                    span = SIMD4<Float>(area)
                     closed = closed || parsed.closed
                     if parsed.points == nil || (parsed.points?.count ?? 0) > 2 { path = parsed.fill }
                 }
-                if let points, points.count < 2 { return true }
-                if own.stroke != "none" {
-                    guard let points, value("stroke-dasharray") == nil, value("vector-effect") == nil,
-                          (value("stroke-linecap") ?? "butt") == "butt", (value("stroke-linejoin") ?? "miter") == "miter",
-                          let width = length(own.strokeWidth ?? "1"), let limit = length(value("stroke-miterlimit") ?? "4"),
-                          let line = IconStroke(points: points, width: width, closed: closed, miterLimit: limit) else { return false }
+                if isStroked {
+                    // Round and square ends also draw a line without a length.
+                    guard let points else { return false }
+                    guard IconStroke.distinct(points).count > 1 else { return closed || cap == .butt }
+                    guard let line = line(points, closed: closed) else { return false }
                     stroke = line
                 }
-                if let path, let bounds = path.fillFrame {
+                if closed, let box = points.flatMap(closedBox) {
+                    path = nil
+                    frame = box
+                    place = .init(low: area.lowHalf, size: area.highHalf, isPath: true)
+                    isBox = true
+                } else if let bounds = path?.fillFrame, bounds.z > 0, bounds.w > 0 {
                     frame = bounds
                 } else if let stroke {
+                    path = nil
                     frame = stroke.frame
+                    hasArea = false
                 } else {
                     return true
                 }
-            } else if node.name == "rect" {
-                guard value("rx") == nil, value("ry") == nil,
-                      let x = length(value("x") ?? "0"), let y = length(value("y") ?? "0"),
-                      let w = length(value("width")), let h = length(value("height")) else { return false }
-                if let clip = value("clip-path") {
-                    guard let def = walk.reference(clip), def.name == "clipPath",
-                          def.attributes["transform"] == nil, def.attributes["clipPathUnits"] != "objectBoundingBox",
-                          def.children.count == 1, let box = def.children.first, box.name == "rect",
-                          box.attributes["transform"] == nil, box.attributes["rx"] == nil, box.attributes["ry"] == nil,
-                          own.stroke == "none", !own.fill.hasPrefix("url("),
-                          let u = length(box.attributes["x"] ?? "0"), let v = length(box.attributes["y"] ?? "0"),
-                          let cw = length(box.attributes["width"]), let ch = length(box.attributes["height"]) else { return false }
-                    let left = max(x, u), top = max(y, v)
-                    frame = SIMD4(left, top, min(x + w, u + cw) - left, min(y + h, v + ch) - top)
-                } else {
-                    frame = SIMD4(x, y, w, h)
+            case "rect":
+                guard value("rx") ?? 0 <= 0, value("ry") ?? 0 <= 0 else { return false }
+                frame = SIMD4(value("x") ?? 0, value("y") ?? 0, value("width") ?? 0, value("height") ?? 0)
+                place = .init(low: SIMD2(exact("x"), exact("y")), size: SIMD2(exact("width"), exact("height")))
+                if let clip {
+                    guard clip.name == "clipPath", clip.attributes["transform"] == nil,
+                          clip.attributes["clipPathUnits"] != "objectBoundingBox", clip.children.count == 1,
+                          let box = clip.children.first, box.name == "rect", !isStroked else { return false }
+                    if case .server = own.fill { return false }
+                    let bounds = walk.attributes(box)
+                    guard ["transform", "rx", "ry", "clip-path"].allSatisfy({ bounds[$0] == nil }) else { return false }
+                    let left = max(frame.x, number(bounds["x"]) ?? 0), top = max(frame.y, number(bounds["y"]) ?? 0)
+                    let right = min(frame.x + frame.z, (number(bounds["x"]) ?? 0) + (number(bounds["width"]) ?? 0))
+                    let bottom = min(frame.y + frame.w, (number(bounds["y"]) ?? 0) + (number(bounds["height"]) ?? 0))
+                    frame = SIMD4(left, top, right - left, bottom - top)
+                    place = nil
                 }
-            } else {
-                guard let cx = length(value("cx") ?? "0"), let cy = length(value("cy") ?? "0"),
-                      let rx = length(value("rx") ?? value("r")), let ry = length(value("ry") ?? value("r")) else {
-                    return false
+                if isStroked, frame.z > 0, frame.w > 0 {
+                    let a = SIMD2(frame.x, frame.y), b = a + SIMD2(frame.z, frame.w)
+                    guard let line = line([a, SIMD2(b.x, a.y), b, SIMD2(a.x, b.y)], closed: true) else { return false }
+                    stroke = line
+                    // CoreGraphics keeps a <rect> as a unit square and a
+                    // transform. RenderBox draws the outline of a box as a
+                    // box, but takes no transform that stretches it.
+                    isBox = frame.z == frame.w
                 }
-                frame = SIMD4(cx - rx, cy - ry, 2 * rx, 2 * ry)
+            default:
+                let isCircle = node.name == "circle"
+                let rx = value(isCircle ? "r" : "rx") ?? 0, ry = value(isCircle ? "r" : "ry") ?? 0
+                frame = SIMD4((value("cx") ?? 0) - rx, (value("cy") ?? 0) - ry, 2 * rx, 2 * ry)
+                let radii = SIMD2(exact(isCircle ? "r" : "rx"), exact(isCircle ? "r" : "ry"))
+                place = .init(low: SIMD2(exact("cx"), exact("cy")) - radii, size: 2 * radii)
+                guard !isStroked || rx == ry else { return false }
             }
             guard frame.z > 0, frame.w > 0 else { return true }
-            guard let opacity = fraction(value("opacity") ?? "1") else { return false }
-            func paint(_ raw: String, alpha: Float, stroke: Bool = false) -> Drawing.Paint? {
-                if raw == "none" { return nil }
-                let src = raw.lowercased() == "currentcolor" ? own.color ?? "black" : raw
-                let fill = !stroke && walk.unsupportedFill(src) ? "black" : src
-                if fill.hasPrefix("url("), let target = walk.reference(fill) {
-                    if target.name == "pattern" {
-                        let tile = target.attributes
-                        guard tile["patternUnits"] == "userSpaceOnUse", tile["patternTransform"] == nil,
-                              (tile["patternContentUnits"] ?? "userSpaceOnUse") == "userSpaceOnUse",
-                              tile["viewBox"] == nil, target.children.count == 1,
-                              let box = target.children.first, box.name == "rect",
-                              let x = length(tile["x"] ?? "0"), let y = length(tile["y"] ?? "0"),
-                              let w = length(tile["width"]), w > 0, let h = length(tile["height"]), h > 0,
-                              references.insert(ObjectIdentifier(target)).inserted else { return nil }
-                        defer { references.remove(ObjectIdentifier(target)) }
-                        var items = [Drawing.Element]()
-                        guard visit(box, parent: walk.inherit(target, .init()), fillOpacity: 1, into: &items),
-                              items.count == 1, case .shape(let cell) = items[0],
-                              case .solid(var color) = cell.paint else { return nil }
-                        color.w *= GlassRender.sat(opacity) * GlassRender.sat(alpha)
-                        return .pattern(.init(tile: SIMD4(x, y, w, h), rect: cell.frame, color: color))
-                    }
-                    if target.name.hasSuffix("Gradient"), target.children.isEmpty,
-                       target.attributes["href"] == nil, target.attributes["xlink:href"] == nil {
-                        return .solid(.zero)
-                    }
-                    guard opacity == 1, alpha == 1, let ramp = gradient(target, frame: frame) else { return nil }
-                    return .gradient(ramp)
-                }
-                var paintAlpha: Float = 1
-                if fill.contains("/") || fill.lowercased().hasPrefix("rgba") || fill.lowercased().hasPrefix("hsla") {
-                    guard fill.hasSuffix(")"),
-                          let channel = fill.dropLast().split(whereSeparator: { $0 == "/" || $0 == "," }).last,
-                          let a = fraction(channel.trimmingCharacters(in: .whitespaces)) else { return nil }
-                    paintAlpha = GlassRender.sat(a)
-                }
-                guard !(fill.hasPrefix("#") && [5, 9].contains(fill.count)),
-                      let solid = color(fill, byteHue: true), solid.components.allSatisfy(\.isFinite) else { return nil }
-                let c = solid.components.map(Float.init)
-                var rgb = (c[0], c[1], c[2])
-                if solid.colorSpaceID == 3 { rgb = GlassRender.convert(rgb, GlassRender.p3ToSRGB) }
-                let h = IconColorPipeline.half
-                let a = GlassRender.sat(opacity) * GlassRender.sat(alpha) * paintAlpha
-                return .solid(SIMD4(h(rgb.0), h(rgb.1), h(rgb.2), h(a)))
+            // Fill and stroke share the shape's opacity: the fill doesn't show
+            // through a translucent stroke.
+            func isGradient(_ paint: State.Paint) -> Bool {
+                if case .server(let target) = paint { target.name != "pattern" } else { false }
             }
-            if let line = stroke {
-                guard let amount = fraction(own.strokeOpacity ?? "1"),
-                      let color = paint(own.stroke, alpha: amount, stroke: true) else { return false }
-                if let path {
-                    guard let alpha = fraction(value("fill-opacity") ?? String(fillOpacity)) else { return false }
-                    let fill = paint(own.fill, alpha: alpha)
-                    guard own.fill == "none" || fill != nil else { return false }
-                    output.append(.shape(.init(frame: frame, ellipse: false, paint: fill, path: path)))
+            let shared = opacity < 1 && (isStroked && !own.fill.isNone || isGradient(own.fill) || isStroked && isGradient(own.stroke))
+            let shapeOpacity = shared ? 1 : opacity
+            func paint(_ source: State.Paint, alpha: Float, total: Float, box: SIMD4<Float>) -> Drawing.Paint? {
+                switch source {
+                case .none: return nil
+                case .solid(let c):
+                    let h = IconColorPipeline.half
+                    return .solid(SIMD4(h(c.x), h(c.y), h(c.z), h(shapeOpacity * alpha * c.w)))
+                case .server(let target) where target.name == "pattern":
+                    let tile = target.attributes
+                    guard tile["patternUnits"] == "userSpaceOnUse", tile["patternTransform"] == nil,
+                          (tile["patternContentUnits"] ?? "userSpaceOnUse") == "userSpaceOnUse",
+                          tile["viewBox"] == nil, target.children.count == 1, target.children[0].name == "rect",
+                          let w = number(tile["width"]), w > 0, let h = number(tile["height"]), h > 0,
+                          references.insert(ObjectIdentifier(target)).inserted else { return nil }
+                    defer { references.remove(ObjectIdentifier(target)) }
+                    var items = [Drawing.Element]()
+                    guard let around = context(target), visit(target.children[0], parent: around.state, into: &items),
+                          items.count == 1, case .shape(let cell) = items[0],
+                          case .solid(var color) = cell.paint else { return nil }
+                    color.w *= shapeOpacity * total
+                    return .pattern(.init(tile: SIMD4(number(tile["x"]) ?? 0, number(tile["y"]) ?? 0, w, h),
+                                          rect: cell.frame, color: color))
+                case .server(let target): return gradient(target, frame: box, alpha: total)
                 }
-                output.append(.shape(.init(frame: line.frame, ellipse: false, paint: color, stroke: line)))
-                return true
             }
-            var alpha = fillOpacity
-            if let raw = value("fill-opacity") {
-                guard let a = fraction(raw) else { return false }
-                alpha = a
-            }
-            let fill = paint(own.fill, alpha: alpha)
-            guard own.fill == "none" || fill != nil else { return false }
+            // CoreText draws with the color alone, without the fill's opacity.
+            let isGlyphs = path?.fontSize != nil
+            let fill = paint(own.fill, alpha: isGlyphs ? 1 : own.fillAlpha, total: own.fillOpacity, box: span ?? frame)
+            guard own.fill.isNone || fill != nil else { return false }
             let ellipse = node.name == "circle" || node.name == "ellipse"
-            output.append(.shape(.init(frame: frame, ellipse: ellipse, paint: fill, path: path)))
-            if own.stroke != "none" {
-                guard value("stroke-dasharray") == nil, value("vector-effect") == nil,
-                      (value("stroke-linejoin") ?? "miter") == "miter",
-                      let width = length(own.strokeWidth ?? "1"), width >= 0 else { return false }
-                guard width > 0 else { return true }
-                guard let amount = fraction(own.strokeOpacity ?? "1"),
-                      let stroke = paint(own.stroke, alpha: amount, stroke: true) else { return false }
-                output.append(.shape(.init(frame: frame, ellipse: ellipse, paint: stroke, strokeWidth: width)))
+            var shapes = [Drawing.Element]()
+            if hasArea, fill != nil { shapes.append(.shape(.init(frame: frame, ellipse: ellipse, paint: fill, path: path, exact: place))) }
+            if isStroked {
+                var line = Drawing.Shape(frame: frame, ellipse: ellipse, paint: nil, strokeWidth: width), span = frame
+                let outline = stroke.map { $0.outline(scale:) } ?? line.outline(scale:)
+                if let stroke, !isBox || (width >= 1.5 && (join != .miter || limit < 1.4142135)) {
+                    line = .init(frame: stroke.frame, ellipse: false, paint: nil, stroke: stroke)
+                }
+                if case .server = own.stroke {
+                    // A gradient fills the outline and spans its box, not the shape's.
+                    guard let path = outline(SIMD2(repeating: scale)), let box = path.box else { return false }
+                    span = box
+                    line = .init(frame: path.fillFrame ?? box, ellipse: false, paint: nil,
+                                 path: stroke?.isBox == true ? nil : path)
+                }
+                line.paint = paint(own.stroke, alpha: own.strokeAlpha, total: own.strokeOpacity, box: span)
+                guard line.paint != nil else { return false }
+                shapes.append(.shape(line))
             }
+            if shared { output.append(.group(shapes, opacity: opacity)) } else { output += shapes }
             return true
         }
-        guard visit(root, parent: .init(), fillOpacity: 1, into: &elements) else { return nil }
-        return Drawing(viewBox: view, elements: elements, includesReference: includesReference)
+        guard visit(root, parent: State(), into: &elements) else { return nil }
+        return Drawing(viewBox: view, elements: elements, includesReference: includesReference, isShape: isShape)
     }
 
     // MARK: - Document
@@ -474,11 +720,14 @@ enum SVGPaints {
         let name: String
         var qualifiedName: String
         let attributes: [String: String]
+        private(set) weak var parent: Node?
+        /// The position in the document, counted by start tags.
+        private(set) var order = 0
         var children: [Node] = []
         var text = ""
         var tail = ""
         var overrides = ""
-        var replaceFill = false
+        var shape = ""
         var tint: String?
         var stop: SIMD4<Double>?
 
@@ -486,6 +735,12 @@ enum SVGPaints {
             qualifiedName = name
             self.name = name.split(separator: ":").last.map(String.init) ?? name
             self.attributes = attributes
+        }
+
+        fileprivate func append(_ child: Node, order: Int) {
+            child.parent = self
+            child.order = order
+            children.append(child)
         }
 
         /// Preserve mixed text, namespaces and non-paint styles when passing
@@ -502,7 +757,14 @@ enum SVGPaints {
                 xml += "<" + node.qualifiedName
                 var attributes = node.attributes
                 var style = node.overrides
-                if mask && node.replaceFill { style += ";fill:white !important" }
+                if mask {
+                    style += node.shape
+                    if node.parent == nil {
+                        style = ""
+                        let kept = ["width", "height", "viewBox", "preserveAspectRatio"]
+                        attributes = attributes.filter { $0.key.hasPrefix("xmlns") || kept.contains($0.key) }
+                    }
+                }
                 if tinted, let gray = node.tint { style += ";stop-color:\(gray) !important" }
                 if !style.isEmpty { attributes["style", default: ""] += style }
                 for (key, value) in attributes { xml += " \(key)=\"\(escape(value))\"" }
@@ -514,21 +776,33 @@ enum SVGPaints {
             return Data(xml.utf8)
         }
 
-        var classes: [Substring] { attributes["class"]?.split(whereSeparator: \.isWhitespace) ?? [] }
+        /// All of the text inside, as CoreSVG draws it: spans have no effect.
+        var content: String { children.reduce(text) { $0 + $1.content + $1.tail } }
+
+        var classes: [Substring] { attributes["class"]?.split { $0 == "," || $0.isWhitespace } ?? [] }
     }
 
     private final class TreeBuilder: NSObject, XMLParserDelegate {
         var root: Node?
+        private(set) var isTooDeep = false
         private var stack: [Node] = []
+        private var count = 0
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String]) {
+            guard stack.count < SVGPaints.maximumDepth, !isTooDeep else {
+                isTooDeep = true
+                parser.abortParsing()
+                return
+            }
             let node = Node(name: name, attributes: attributes)
-            if let parent = stack.last { parent.children.append(node) } else { root = node }
+            count += 1
+            if let parent = stack.last { parent.append(node, order: count) } else { root = node }
             stack.append(node)
         }
 
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            guard !isTooDeep else { return }
             stack.removeLast()
         }
 
@@ -546,83 +820,174 @@ enum SVGPaints {
 
     /// `text` paints its own fill; its `tspan`s don't count.
     private static let shapes: Set = ["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text"]
-    /// The only elements walked into: not `a`, `switch`, `defs`, `clipPath`,
-    /// `mask`, `pattern` or `marker`.
-    private static let containers: Set = ["svg", "g", "symbol"]
+    /// What doesn't take part in the tree in CoreSVG.
+    private static let definitions: Set = ["defs", "style", "clipPath", "mask", "linearGradient", "radialGradient", "pattern",
+                                           "filter"]
 
     private struct Walk {
-        let ids: [String: Node]
-        let sheet: StyleSheet
+        /// By their exact ids. The last one with an id counts.
+        private var definitions: [String: Node] = [:]
+        /// What else a use can stand for. The first element with an id counts,
+        /// in any case, but the children of an element come before theirs.
+        private var elements: [String: Node] = [:]
+        private(set) var sheet = StyleSheet()
+        private var gradients: [ObjectIdentifier: (attributes: [String: String], stops: [Node])] = [:]
 
-        struct Inherited {
-            var fill = "black"
-            var stroke = "none"
-            var color: String?
-            var strokeWidth: String?
-            var strokeOpacity: String?
+        init(_ root: Node) {
+            index(root, isDefinition: false)
+            var seen = Set<ObjectIdentifier>()
+            link(root, seen: &seen)
+            for (_, node) in definitions.sorted(by: { $0.key < $1.key }) {
+                for child in node.children { link(child, seen: &seen) }
+            }
         }
 
-        func colors(_ root: Node) -> [Color] {
-            var out: [Color] = []
-            func walk(_ node: Node, _ parent: Inherited) {
-                let own = inherit(node, parent)
-                if shapes.contains(node.name) {
-                    node.replaceFill = own.fill == "none"
-                    out += paint(own.fill, color: own.color) + paint(own.stroke, color: own.color)
-                } else if node.name == "use" {
-                    // A `<use>` of a shape counts; of a `<symbol>` it doesn't.
-                    guard let target = reference(node.attributes["href"] ?? node.attributes["xlink:href"]),
-                          shapes.contains(target.name) else { return }
-                    let shown = inherit(target, own)
-                    out += paint(shown.fill, color: shown.color) + paint(shown.stroke, color: shown.color)
-                } else if containers.contains(node.name) {
-                    for child in node.children { walk(child, own) }
+        /// Looks up the gradients in the order CoreSVG does.
+        private mutating func link(_ node: Node, seen: inout Set<ObjectIdentifier>) {
+            guard !SVGPaints.definitions.contains(node.name), seen.insert(ObjectIdentifier(node)).inserted else { return }
+            let own = attributes(node)
+            for key in ["fill", "stroke"] {
+                if let server = server(own[key]) { link(gradient: server) }
+            }
+            if node.name == "use", let target = target(of: node) { link(target, seen: &seen) }
+            for child in node.children { link(child, seen: &seen) }
+        }
+
+        private mutating func link(gradient node: Node) {
+            let id = ObjectIdentifier(node)
+            guard node.name.hasSuffix("Gradient"), gradients[id] == nil else { return }
+            var own = gradient(node)
+            gradients[id] = own
+            guard let other = reference(node.attributes["href"] ?? node.attributes["xlink:href"]), other !== node,
+                  other.name.hasSuffix("Gradient") else { return }
+            let more = gradient(other)
+            own.attributes.merge(more.attributes) { own, _ in own }
+            own.stops += more.stops
+            gradients[id] = own
+            link(gradient: other)
+        }
+
+        /// A gradient gets the attributes it lacks and all of the stops from
+        /// the one its href names. What that one gets from another it only has
+        /// to give if something before has used it.
+        func gradient(_ node: Node) -> (attributes: [String: String], stops: [Node]) {
+            gradients[ObjectIdentifier(node)] ?? (node.attributes, node.children.filter { $0.name == "stop" })
+        }
+
+        /// The gradient or pattern a paint names.
+        func server(_ paint: String?) -> Node? {
+            guard paint?.lowercased().hasPrefix("url(") ?? false, let node = reference(paint),
+                  node.name == "pattern" || node.name.hasSuffix("Gradient") else { return nil }
+            return node
+        }
+
+        /// CoreSVG finds no element inside of a definition, but does read the
+        /// style sheets and definitions there.
+        private mutating func index(_ node: Node, isDefinition: Bool) {
+            if !isDefinition {
+                for child in node.children where !SVGPaints.definitions.contains(child.name) {
+                    if let id = child.attributes["id"]?.lowercased(), elements[id] == nil { elements[id] = child }
                 }
             }
-            walk(root, Inherited())
+            for child in node.children {
+                let isDefined = node.name == "defs" || SVGPaints.definitions.contains(child.name)
+                switch child.name {
+                case "svg", "g", "symbol", "defs", "clipPath", "mask", "pattern":
+                    index(child, isDefinition: isDefinition || isDefined)
+                case "style": sheet.add(child.text, order: child.order)
+                default: break
+                }
+                if isDefined, child.name != "defs", child.name != "style", let id = child.attributes["id"] { definitions[id] = child }
+            }
+        }
+
+        /// The colors of every fill and stroke in the tree, drawn or not. A
+        /// paint counts if CoreSVG can read it as it is: `currentColor` and
+        /// `inherit` don't. What takes the place of a use only has the paints
+        /// from there on.
+        func colors(_ root: Node) -> [Color] {
+            var out: [Color] = []
+            var visited = 0
+            func collect(_ node: Node, _ parent: [String: String], _ changes: [String: String] = [:]) {
+                visited += 1
+                guard visited < SVGPaints.maximumCount else { return }
+                if node.name == "use" {
+                    if let (target, changes) = resolve(node, changes) { collect(target, [:], changes) }
+                    return
+                }
+                let own = attributes(node, changes).filter { ["fill", "stroke"].contains($0.key) }
+                let paints = parent.merging(own) { $1 }
+                if shapes.contains(node.name) {
+                    for paint in paints.values {
+                        if let server = server(paint) {
+                            out += server.name == "pattern" ? [] : gradient(server).stops.map {
+                                attributes($0)["stop-color"].flatMap(renderedColor)?.color
+                                    ?? Color(colorSpaceID: 1, components: [0, 0, 0, 1])
+                            }
+                        } else if paint != "none", let color = renderedColor(paint)?.color {
+                            out.append(color)
+                        }
+                    }
+                } else if ["svg", "g", "symbol"].contains(node.name) {
+                    node.children.forEach { collect($0, paints) }
+                }
+            }
+            collect(root, ["fill": "black"])
             return out
         }
 
-        func inherit(_ node: Node, _ parent: Inherited) -> Inherited {
-            let properties = properties(node)
-            func value(_ key: String, _ inherited: String?) -> String? {
-                guard let value = properties[key] else { return inherited }
-                return value == "inherit" ? inherited : value
-            }
-            return Inherited(fill: value("fill", parent.fill) ?? "black", stroke: value("stroke", parent.stroke) ?? "none",
-                             color: value("color", parent.color), strokeWidth: value("stroke-width", parent.strokeWidth),
-                             strokeOpacity: value("stroke-opacity", parent.strokeOpacity))
-        }
-
-        /// The element "#id" (or "url(#id)") names.
+        /// The definition "#id" or "url(#id)" names.
         func reference(_ link: String?) -> Node? {
-            guard let link, let hash = link.firstIndex(of: "#") else { return nil }
-            let id = link[link.index(after: hash)...].prefix { $0 != ")" }
-            return ids[String(id).trimmingCharacters(in: .whitespaces)]
+            guard var link = link?[...] else { return nil }
+            if link.lowercased().hasPrefix("url(") { link = link.dropFirst(4).prefix { $0 != ")" } }
+            return link.first == "#" ? definitions[String(link.dropFirst())] : nil
         }
 
-        /// Style attribute over attributes over the style sheet.
-        func properties(_ node: Node) -> [String: String] {
-            var out = sheet.declarations(for: node)
-            // Stops use presentation attributes and inline style only.
-            if node.name == "stop" { out.removeValue(forKey: "stop-color") }
-            for key in ["fill", "stroke", "color", "stop-color", "stroke-width", "stroke-opacity"] {
-                if let value = node.attributes[key] { out[key] = value.trimmingCharacters(in: .whitespaces) }
-            }
-            if let style = node.attributes["style"] { out.merge(StyleSheet.declarations(style)) { $1 } }
-            return out
+        /// The element a use stands for, unless the use is inside of it.
+        func target(of use: Node) -> Node? {
+            guard var id = (use.attributes["href"] ?? use.attributes["xlink:href"])?
+                .trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+            if id.first == "#" { id.removeFirst() }
+            guard let target = definitions[id] ?? elements[id.lowercased()] else { return nil }
+            // An earlier use outside of <defs> has already been replaced by its
+            // target and lost its id.
+            if target.name == "use", target !== definitions[id], target.order < use.order { return nil }
+            var node: Node? = use
+            while let inner = node, inner !== target { node = inner.parent }
+            return node == nil ? target : nil
         }
 
-        // The lightness check can accept a color that the renderer paints
-        // black, e.g. #ffffff00. Apply the same rule to both drawing paths.
-        func unsupportedFill(_ value: String) -> Bool {
-            let lower = value.lowercased()
-            if lower.allSatisfy(\.isLetter), !["none", "currentcolor", "inherit"].contains(lower) {
-                return SVGPaints.namedColors[lower] == nil
+        /// The element a use stands for. CoreSVG puts it in place of the use,
+        /// with the attributes of the use over its own.
+        func resolve(_ use: Node, _ outer: [String: String]) -> (target: Node, changes: [String: String])? {
+            guard let target = target(of: use) else { return nil }
+            var changes = attributes(use, outer)
+            // A position or a size turns into a transform that replaces the target's.
+            let frame = ["x", "y", "width", "height"].map { number(changes[$0]) }
+            if frame.contains(where: { $0 != nil }) {
+                changes["transform"] = frame[0] ?? 0 == 0 && frame[1] ?? 0 == 0 && frame[2] == nil && frame[3] == nil ? "" : "moved"
             }
-            return (lower.hasPrefix("color(") && lower.contains("/"))
-                || (lower.hasPrefix("#") && [5, 9].contains(lower.count))
-                || (lower.hasPrefix("url(") && reference(value) == nil)
+            for key in ["id", "href", "xlink:href", "x", "y", "width", "height", "class", "style"] { changes[key] = nil }
+            return (target, changes)
+        }
+
+        /// Everything set on a node: the style sheet, its attributes, its style
+        /// and the attributes of a use it takes the place of, in that order. A
+        /// stop doesn't read the style sheet and a symbol no style at all. A
+        /// use reads the whole sheet, by the name of its target.
+        func attributes(_ node: Node, _ changes: [String: String] = [:]) -> [String: String] {
+            let isUse = node.name == "use"
+            var out = isUse ? node.attributes.merging(changes) { $1 } : node.attributes
+            if node.name != "symbol" {
+                if node.name != "stop" {
+                    let rules = isUse ? sheet.declarations(for: node, as: target(of: node)?.name ?? "", before: .max)
+                        : sheet.declarations(for: node, as: node.name, before: node.order)
+                    out.merge(rules) { own, _ in own }
+                }
+                if let style = out["style"] { out.merge(StyleSheet.declarations(style)) { $1 } }
+                if node.name != "stop" { sheet.replaceVariables(in: &out, before: isUse ? .max : node.order) }
+            }
+            return isUse ? out : out.merging(changes) { $1 }
         }
 
         /// A sheet cannot override a presentation attribute in Icon Composer.
@@ -630,9 +995,7 @@ enum SVGPaints {
         /// selector ordering. Leave geometry, opacity and line styles alone.
         func overrides(_ node: Node, paint: [String: String], hasCSS: Bool) -> String {
             if node.name == "a" || node.name == "switch" { return ";display:none !important" }
-            if node.name == "use", reference(node.attributes["href"] ?? node.attributes["xlink:href"])?.name == "svg" {
-                return ";display:none !important"
-            }
+            if node.name == "use", target(of: node)?.name ?? "svg" == "svg" { return ";display:none !important" }
             if node.name == "tspan" { return ";fill:inherit !important;stroke:inherit !important" }
             var style = ""
             for key in ["display", "visibility"] where node.attributes[key] != nil || paint[key] != nil {
@@ -642,14 +1005,17 @@ enum SVGPaints {
                 let stop = key == "stop-color"
                 if stop && node.name != "stop" { continue }
                 let value = paint[key] ?? (stop ? "black" : "inherit")
-                let lower = value.lowercased()
+                let lower = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let draw: String
-                if lower.hasPrefix("color(") || lower.hasPrefix("hsl(") {
-                    draw = SVGPaints.rasterColor(lower) ?? value
-                } else if key == "fill", unsupportedFill(value) {
-                    draw = "black"
-                } else {
+                if !stop, lower.hasPrefix("none") {
+                    draw = "none"
+                } else if !stop, value == "inherit" || value == "currentColor" || server(value) != nil {
                     draw = value
+                } else if let color = SVGPaints.rasterColor(lower) {
+                    draw = lower.contains("(") ? color : value
+                } else {
+                    // What CoreSVG can't read, #ffffff00 for one, leaves the parent's.
+                    draw = stop ? "black" : "inherit"
                 }
                 if hasCSS || draw != value { style += ";\(key):\(draw) !important" }
             }
@@ -669,11 +1035,9 @@ enum SVGPaints {
                 return min(1, max(0, v))
             }
             func read(_ node: Node) -> Stop? {
-                let p = properties(node)
                 guard let t = fraction(node.attributes["offset"] ?? "0"),
-                      let a = fraction(p["stop-opacity"] ?? node.attributes["stop-opacity"] ?? "1"),
-                      let rgb = node.stop ?? (p["stop-color"] == nil ? .zero : nil) else { return nil }
-                return Stop(t: t, a: a, color: rgb)
+                      let a = fraction(attributes(node)["stop-opacity"] ?? "1") else { return nil }
+                return Stop(t: t, a: a, color: node.stop ?? .zero)
             }
             var children: [Node] = []
             func insert(_ stop: Stop, name: String) {
@@ -710,109 +1074,70 @@ enum SVGPaints {
             gradient.children = children
             return true
         }
-
-        func paint(_ value: String, color: String?) -> [Color] {
-            let value = value.trimmingCharacters(in: .whitespaces)
-            let lower = value.lowercased()
-            if lower == "none" { return [] }
-            if lower == "currentcolor" { return color.flatMap(SVGPaints.color).map { [$0] } ?? [] }
-            if lower.hasPrefix("url(") {
-                guard let close = value.firstIndex(of: ")") else { return [] }
-                if let target = reference(String(value[...close])) {
-                    return target.name.hasSuffix("Gradient") ? stops(target) : []
-                }
-                let fallback = value[value.index(after: close)...].trimmingCharacters(in: .whitespaces)
-                return fallback.isEmpty ? [] : paint(fallback, color: color)
-            }
-            return SVGPaints.color(value).map { [$0] } ?? []
-        }
-
-        /// The stops of a gradient and of every gradient its href chain names.
-        func stops(_ gradient: Node) -> [Color] {
-            var out: [Color] = []
-            var seen: Set<ObjectIdentifier> = []
-            var next: Node? = gradient
-            while let node = next, node.name.hasSuffix("Gradient"), seen.insert(ObjectIdentifier(node)).inserted {
-                for stop in node.children where stop.name == "stop" {
-                    let properties = properties(stop)
-                    let value = properties["stop-color"] ?? "black"
-                    out += value.lowercased() == "currentcolor" ? paint(value, color: properties["color"])
-                        : SVGPaints.color(value).map { [$0] } ?? []
-                }
-                next = reference(node.attributes["href"] ?? node.attributes["xlink:href"])
-            }
-            return out
-        }
     }
 
     // MARK: - Style sheet
 
-    /// The rules of the SVG's `<style>` elements, as actool 27.3 reads them
-    /// (probes): a selector is one tag, `.class` or `#id`; a selector of
-    /// several parts counts by its last one, whatever the parts before it
-    /// match (`h .a` and `g > .a` are `.a`; `g>.a` is one part and left out).
-    /// Lists work. Compounds (`rect.a`, `.a.b`), `*`, attribute selectors and
-    /// pseudo-classes are left out. Unlike CSS, a tag rule wins over an id
-    /// rule, which wins over a class rule; of class rules the one for the
-    /// class written last in the `class` attribute wins, and of rules for one
-    /// selector the later.
-    struct StyleSheet {
-        enum Selector: Equatable {
-            case className(Substring), id(Substring), tag(Substring)
-        }
+    /// The rules of the SVG's `<style>` elements as CoreSVG reads them. It
+    /// splits what comes before a `{` at spaces and commas and takes each part
+    /// for a selector of its own: a tag, `.class` or `#id`, in any case. `g .a`
+    /// is a rule for every `g` and one for every `.a`. Compounds (`rect.a`,
+    /// `g>.a`), `*` and pseudo-classes match nothing, and there are no comments.
+    /// Unlike CSS, a tag rule wins over an id rule, which wins over a class
+    /// rule; of class rules the one for the class written last in the `class`
+    /// attribute wins, and of rules for one selector the later. Only what
+    /// comes after a `<style>` gets its rules.
+    private struct StyleSheet {
+        private var rules: [String: [(order: Int, declarations: [String: String])]] = [:]
 
-        var rules: [(selector: Selector, declarations: [String: String])] = []
+        var isEmpty: Bool { rules.isEmpty }
 
-        init(_ text: String) {
-            var css = text
-            while let open = css.range(of: "/*") {
-                let close = css.range(of: "*/", range: open.upperBound..<css.endIndex)
-                css.removeSubrange(open.lowerBound..<(close?.upperBound ?? css.endIndex))
-            }
+        mutating func add(_ css: String, order: Int) {
             for block in css.split(separator: "}") {
-                let parts = block.split(separator: "{", maxSplits: 1)
+                let parts = block.split(separator: "{", maxSplits: 1, omittingEmptySubsequences: false)
                 guard parts.count == 2 else { continue }
                 let declarations = Self.declarations(String(parts[1]))
-                for selector in parts[0].split(separator: ",") {
-                    guard let selector = Self.selector(selector) else { continue }
-                    rules.append((selector, declarations))
+                for selector in parts[0].split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+                    rules[selector.lowercased(), default: []].append((order, declarations))
                 }
             }
         }
 
-        private static func selector(_ text: Substring) -> Selector? {
-            guard let last = text.split(whereSeparator: \.isWhitespace).last,
-                  last.allSatisfy({ $0.isLetter || $0.isNumber || "-_.#".contains($0) }) else { return nil }
-            let name = last.dropFirst()
-            switch last.first {
-            case ".": return name.isEmpty || name.contains(where: { ".#".contains($0) }) ? nil : .className(name)
-            case "#": return name.isEmpty || name.contains(where: { ".#".contains($0) }) ? nil : .id(name)
-            default: return last.contains(where: { ".#".contains($0) }) ? nil : .tag(last)
-            }
-        }
-
+        /// An empty declaration or one without a colon ends the list.
         static func declarations(_ text: String) -> [String: String] {
             var out: [String: String] = [:]
-            for item in text.split(separator: ";") {
-                let kv = item.split(separator: ":", maxSplits: 1)
-                guard kv.count == 2 else { continue }
-                var value = kv[1].trimmingCharacters(in: .whitespacesAndNewlines)
-                if let important = value.range(of: "!important") { value = String(value[..<important.lowerBound]) }
-                out[kv[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
-                    = value.trimmingCharacters(in: .whitespaces)
+            for item in text.split(separator: ";", omittingEmptySubsequences: false) {
+                let parts = item.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                guard parts.count == 2 else { break }
+                let name = parts[0].split(whereSeparator: \.isWhitespace).first?.lowercased() ?? ""
+                let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty, !value.isEmpty { out[name] = value }
             }
             return out
         }
 
-        func declarations(for node: Node) -> [String: String] {
-            var out: [String: String] = [:]
-            var selectors = node.classes.map(Selector.className)
-            if let id = node.attributes["id"] { selectors.append(.id(Substring(id))) }
-            selectors.append(.tag(Substring(node.name)))
-            for selector in selectors {
-                for rule in rules where rule.selector == selector { out.merge(rule.declarations) { $1 } }
+        private func declarations(_ selector: String, before order: Int) -> [String: String] {
+            (rules[selector.lowercased()] ?? []).filter { $0.order < order }
+                .reduce(into: [:]) { $0.merge($1.declarations) { $1 } }
+        }
+
+        func declarations(for node: Node, as name: String, before order: Int) -> [String: String] {
+            guard !rules.isEmpty else { return [:] }
+            var selectors = node.classes.map { "." + $0 }
+            if let id = node.attributes["id"] { selectors.append("#" + id) }
+            return (selectors + [name]).reduce(into: [:]) { $0.merge(declarations($1, before: order)) { $1 } }
+        }
+
+        /// `var(--name, other)` works once the sheet has a rule for `:root`.
+        func replaceVariables(in attributes: inout [String: String], before order: Int) {
+            let variables = declarations(":root", before: order)
+            guard variables.keys.contains(where: { $0.hasPrefix("--") }) else { return }
+            for (key, value) in attributes where value.lowercased().hasPrefix("var(") {
+                let parts = value.split { $0 == "(" || $0 == ")" }
+                guard parts.count == 2 else { continue }
+                let choices = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                attributes[key] = choices.lazy.compactMap { $0.hasPrefix("--") ? variables[$0.lowercased()] : $0 }.first ?? value
             }
-            return out
         }
     }
 
@@ -823,11 +1148,11 @@ enum SVGPaints {
         return "rgb(\(byte(c.x)),\(byte(c.y)),\(byte(c.z)))"
     }
 
+    /// A stop has no alpha but its stop-opacity.
     private static func linearStop(_ value: String) -> SIMD3<Float>? {
-        guard !value.contains("/"), !value.lowercased().hasPrefix("rgba"), !value.lowercased().hasPrefix("hsla"),
-              let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
-        let c = color.components.map(Float.init)
-        return IconColorPipeline.gradientStop(.init(c[0], c[1], c[2]), displayP3: color.colorSpaceID == 3)
+        guard let c = renderedColor(value)?.color else { return nil }
+        let v = c.components.map(Float.init)
+        return IconColorPipeline.gradientStop(.init(v[0], v[1], v[2]), displayP3: c.colorSpaceID == 3)
     }
 
     private static func stopColor(_ value: String) -> SIMD4<Double>? {
@@ -837,76 +1162,59 @@ enum SVGPaints {
         return SIMD4(gamma(c.x), gamma(c.y), gamma(c.z), gamma(y))
     }
 
-    /// The rasterizer accepts color() without a slash alpha and interprets
-    /// the hue of hsl() as a byte. A hue of 120 draws (0, 255, 210).
+    /// The color for librsvg, which reads functions as CSS does.
     private static func rasterColor(_ value: String) -> String? {
-        if value.contains("/") { return value.hasPrefix("color(") ? "black" : nil }
-        guard let color = color(value, byteHue: true), color.components.allSatisfy(\.isFinite) else { return nil }
+        guard let c = drawnColor(value) else { return nil }
+        let bytes = [c.x, c.y, c.z].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return "rgb\(c.w < 1 ? "a" : "")(\(bytes[0]),\(bytes[1]),\(bytes[2])\(c.w < 1 ? ",\(c.w)" : ""))"
+    }
+
+    /// A color as the renderer draws it, in extended sRGB with its alpha.
+    private static func drawnColor(_ value: String) -> SIMD4<Float>? {
+        guard let (color, alpha) = renderedColor(value) else { return nil }
         let c = color.components.map(Float.init)
         var rgb = (c[0], c[1], c[2])
         if color.colorSpaceID == 3 { rgb = GlassRender.convert(rgb, GlassRender.p3ToSRGB) }
-        let bytes = [rgb.0, rgb.1, rgb.2].map { Int((min(max($0, 0), 1) * 255).rounded()) }
-        return "rgb(\(bytes[0]),\(bytes[1]),\(bytes[2]))"
+        return SIMD4(rgb.0, rgb.1, rgb.2, alpha)
     }
 
-    /// A CSS color: `#rgb`, `#rrggbb` (with or without alpha), `rgb()`,
-    /// `rgba()`, `hsl()`, `hsla()`, `color(display-p3 …)`, `color(srgb …)`
-    /// and the CSS names but `rebeccapurple`. Alpha is left out, as actool leaves it out (black at
-    /// opacity 0 still counts). nil for `transparent` and what isn't a color.
-    static func color(_ text: String) -> Color? { color(text, byteHue: false) }
-
-    private static func color(_ text: String, byteHue: Bool) -> Color? {
-        let text = text.trimmingCharacters(in: .whitespaces).lowercased()
-        func rgb(_ r: Double, _ g: Double, _ b: Double, space: UInt8 = 1) -> Color {
-            Color(colorSpaceID: space, components: [r, g, b].map { min(max($0, 0), 1) } + [1])
+    /// CoreSVG's reading of a color. In a function every number without a
+    /// decimal point is in 255ths, even the hue of hsl() and the alpha:
+    /// hsl(120, …) draws (0, 255, 210) and rgba(0, 0, 0, 1) next to nothing.
+    static func renderedColor(_ value: String) -> (color: Color, alpha: Float)? {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard text.utf8.count < 64 else { return nil }
+        guard let name = ["rgb(", "rgba(", "hsl(", "hsla(", "color("].first(where: text.hasPrefix) else {
+            if text.hasPrefix("none") { return (Color(colorSpaceID: 1, components: [0, 0, 0, 1]), 0) }
+            let digits = namedColors[text] ?? (text.hasPrefix("#") ? String(text.dropFirst()) : "")
+            guard digits.count == 3 || digits.count == 6 else { return nil }
+            // strtoul stops at what isn't a digit: #20g040 is #000020.
+            let number = Int(digits.prefix(while: \.isHexDigit), radix: 16) ?? 0, bits = digits.count == 3 ? 4 : 8
+            let components = [2, 1, 0].map { Double(number >> ($0 * bits) & (1 << bits - 1)) / Double(1 << bits - 1) }
+            return (Color(colorSpaceID: 1, components: components + [1]), 1)
         }
-        if text.hasPrefix("#") {
-            let hex = Array(text.dropFirst())
-            guard hex.allSatisfy(\.isHexDigit) else { return nil }
-            func digits(_ i: Int, _ n: Int) -> Double {
-                Double(Int(String(hex[i..<i + n]), radix: 16)!) / (n == 1 ? 15 : 255)
-            }
-            switch hex.count {
-            case 3, 4: return rgb(digits(0, 1), digits(1, 1), digits(2, 1))
-            case 6, 8: return rgb(digits(0, 2), digits(2, 2), digits(4, 2))
-            default: return nil
-            }
+        var list = text.dropFirst(name.count)
+        var space: UInt8 = 1
+        if name == "color(" {
+            if list.hasPrefix("display-p3") { space = 3 }
+            list = list.dropFirst(space == 3 ? 10 : list.hasPrefix("srgb") ? 4 : 0)
         }
-        guard let open = text.firstIndex(of: "("), text.hasSuffix(")") else {
-            return namedColors[text].flatMap { color("#" + $0) }
+        var values: [Double] = []
+        for item in list.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+            guard let (digits, rest) = scan(item), let number = Double(digits) else { return nil }
+            let isFraction = (0...1).contains(number) && digits.contains(".")
+            let scale: Double = isFraction || name == "color(" ? 1 : 255
+            values.append(min(max(number / (rest.hasPrefix("%") && !isFraction ? 100 : scale), 0), 1))
         }
-        let function = text[..<open]
-        let arguments = text[text.index(after: open)..<text.index(before: text.endIndex)]
-            .split { $0 == "," || $0 == "/" || $0.isWhitespace }.map(String.init)
-        func number(_ s: String, percentScale: Double = 1) -> Double? {
-            s.hasSuffix("%") ? Double(s.dropLast()).map { $0 / 100 * percentScale } : Double(s)
+        guard [3, 4].contains(values.count) else { return nil }
+        if name.hasPrefix("hsl") {
+            let (hue, s, l) = (values[0] * 12, values[1], values[2])
+            values.replaceSubrange(0..<3, with: [0, 8, 4].map { n in
+                let k = (n + hue).truncatingRemainder(dividingBy: 12)
+                return min(max(l - s * min(l, 1 - l) * max(-1, min(k - 3, 9 - k, 1)), 0), 1)
+            })
         }
-        switch function {
-        case "rgb", "rgba":
-            guard arguments.count >= 3 else { return nil }
-            let c = arguments.prefix(3).map { s in s.hasSuffix("%") ? number(s) : Double(s).map { $0 / 255 } }
-            guard let r = c[0], let g = c[1], let b = c[2] else { return nil }
-            return rgb(r, g, b)
-        case "hsl", "hsla":
-            guard arguments.count >= 3, let h = Double(arguments[0].replacingOccurrences(of: "deg", with: "")),
-                  let s = number(arguments[1]), let l = number(arguments[2]) else { return nil }
-            let degrees = byteHue ? min(max(h, 0), 255) * 360 / 255 : h
-            func f(_ n: Double) -> Double {
-                let k = (n + degrees / 30).truncatingRemainder(dividingBy: 12)
-                return l - s * min(l, 1 - l) * max(-1, min(k - 3, 9 - k, 1))
-            }
-            return rgb(f(0), f(8), f(4))
-        case "color":
-            guard arguments.count >= 4, let r = number(arguments[1]), let g = number(arguments[2]),
-                  let b = number(arguments[3]) else { return nil }
-            switch arguments[0] {
-            case "display-p3": return rgb(r, g, b, space: 3)
-            case "srgb": return rgb(r, g, b)
-            default: return nil
-            }
-        default:
-            return nil
-        }
+        return (Color(colorSpaceID: space, components: values[..<3] + [1]), values.count == 4 ? Float(values[3]) : 1)
     }
 
     /// The CSS named colors, but `rebeccapurple`, which actool 27.3 doesn't know.
