@@ -6,8 +6,17 @@ enum IconColorPipeline {
     typealias RGB = SIMD3<Float>
     typealias RGB16 = SIMD3<UInt16>
 
+    // Rounds to half precision, ties to even. Swift calls a function for each
+    // conversion on x86_64, which took up to half of the time. The sum with a
+    // power of two 2^13 times as large has just the bits of a half left.
     @inline(__always)
-    static func half(_ x: Float) -> Float { Float(Float16(x)) }
+    static func half(_ x: Float) -> Float {
+        let size = x.magnitude
+        guard size < 65520 else { return Float(Float16(x)) }
+        let exponent = size.bitPattern & 0x7f80_0000
+        let power = Float(bitPattern: (exponent < 0x3880_0000 ? 0x3880_0000 : exponent) + 0x0680_0000)
+        return Float(bitPattern: ((size + power) - power).bitPattern | x.bitPattern & 0x8000_0000)
+    }
 
     // The interpolator discards the low bits of a half varying.
     static func truncatedHalf(_ x: Float) -> Float {
@@ -17,9 +26,14 @@ enum IconColorPipeline {
 
     // Keep the product and sum exact until the one rounding to half. On
     // Linux, Float16.addingProduct can round through Float at a midpoint.
+    // A Double needs 2^42 to round as above.
     @inline(__always)
     static func halfFMA(_ x: Float, _ y: Float, _ bias: Float) -> Float {
-        Float(Float16(Double(x) * Double(y) + Double(bias)))
+        let sum = Double(x) * Double(y) + Double(bias), size = sum.magnitude
+        guard size < 65520 else { return Float(Float16(sum)) }
+        let exponent = size.bitPattern & 0x7ff0_0000_0000_0000
+        let power = Double(bitPattern: (exponent < 0x3f10_0000_0000_0000 ? 0x3f10_0000_0000_0000 : exponent) + 0x02a0_0000_0000_0000)
+        return Float(Double(bitPattern: ((size + power) - power).bitPattern | sum.bitPattern & 0x8000_0000_0000_0000))
     }
 
     // The complement of t is never materialized in half precision.
