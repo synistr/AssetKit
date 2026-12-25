@@ -961,6 +961,7 @@ public enum IconComposerCompiler {
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("iconcomposer-\(UUID().uuidString)")
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: scratch) }
         for (points, scale, suffix) in [(60, 2, "60x60@2x.png"), (76, 2, "76x76@2x~ipad.png")] {
             let file = "\(input.name)\(suffix)"
             guard idioms.contains(points == 60 ? .iphone : .ipad) else { continue }
